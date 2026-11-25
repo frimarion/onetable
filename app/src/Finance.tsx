@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, Check, ChevronDown, ChevronUp, CreditCard, Download, RotateCcw, Smartphone } from 'lucide-react';
+import { Banknote, Check, ChevronDown, ChevronUp, CreditCard, RotateCcw, Smartphone } from 'lucide-react';
 import { methods, type MoneyMethod } from '../shared/operations';
 import type { Entry, Payment, Player, Snapshot } from '../shared/model';
 import { amountDue, isCashReceiptFor, paymentLabels, paymentMethodLabel } from '../shared/payments';
 import { matchesQuery } from '../shared/search';
 import type { Run } from './api';
 import type { Modal } from './crm';
+import { PaymentReportButton, type ExportPayments } from './PaymentReport';
 import { Person, SearchBox, money } from './widgets';
 
 const tender = [
@@ -219,13 +220,11 @@ function PaymentRow({ account, data, expanded, toggle, busy, run, open }: {
 }
 
 export function Finance({ data, open, run, busy, exportPayments }: {
-  data: Snapshot; open: (modal: Modal) => void; run: Run; busy: boolean; exportPayments: () => Promise<void>;
+  data: Snapshot; open: (modal: Modal) => void; run: Run; busy: boolean; exportPayments: ExportPayments;
 }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState<string>();
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState('');
   const id = data.tournament.id;
   const accounts = useMemo(() => accountsFor(data), [data]);
   const hasDebt = (account: Account) => account.due > 0 || account.debts.length > 0;
@@ -243,20 +242,10 @@ export function Finance({ data, open, run, busy, exportPayments }: {
   const charged = accounts.reduce((sum, item) => sum + item.charged, 0);
   const received = receipts.reduce((sum, item) => sum + item.amount, 0);
   const debt = accounts.reduce((sum, item) => sum + Math.max(0, item.due), 0);
-  async function download() {
-    setExporting(true);
-    setExportError('');
-    try { await exportPayments(); }
-    catch (error) { setExportError(error instanceof Error ? error.message : 'Не удалось скачать отчёт'); }
-    finally { setExporting(false); }
-  }
   return <section className="cash-screen" aria-labelledby="cash-heading">
     <div className="section-head"><h2 id="cash-heading">Оплаты турнира</h2>
-      <button className="button" disabled={busy || exporting} onClick={() => void download()}>
-        <Download size={16} /> {exporting ? 'Готовим отчёт…' : 'Отчёт Excel'}
-      </button>
+      <PaymentReportButton tournaments={data.schedule} initialId={id} exportPayments={exportPayments} disabled={busy} />
     </div>
-    {exportError && <p className="alert" role="alert">{exportError}</p>}
     <dl className="panel cash-summary">
       {([['Начислено', charged], ['Получено', received], ['К оплате', debt]] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}
     </dl>

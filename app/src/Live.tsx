@@ -5,6 +5,7 @@ import { addonOptions } from '../shared/operations';
 import type { Run } from './api';
 import type { Modal } from './crm';
 import { Finance } from './Finance';
+import type { ExportPayments } from './PaymentReport';
 import { Players } from './Players';
 import { Settings } from './Settings';
 import { Waitlist } from './Waitlist';
@@ -40,7 +41,7 @@ function plural(count: number, one: string, few: string, many: string) {
 export function Live({ data, busy, run, external, open, back, edit, crm, exportPayments, finances, nativeDealer }: {
   data: Snapshot; busy: boolean; run: Run; external: (role: 'dealer' | 'display', table?: number) => void;
   open: (modal: Modal) => void; back: () => void; edit: () => void; crm: () => void;
-  exportPayments: () => Promise<void>; finances: boolean; nativeDealer: boolean;
+  exportPayments: ExportPayments; finances: boolean; nativeDealer: boolean;
 }) {
   const seating = data.config.seating;
   const [selectedTab, setTab] = useState<Tab>(() => seating && !window.matchMedia(phone).matches ? 'tables' : 'players');

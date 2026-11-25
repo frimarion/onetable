@@ -12,6 +12,7 @@ import { copyTournamentWeek, createTournament, tournamentColumns, tournamentRow,
 import { queueOperation, registrationAvailability, waitlist } from './registration.ts';
 import { crmOperation, crmTypes, emptyCrmData, isPipelineStage, loadCrmData } from './crm.ts';
 import { pipelineStageMap, type CrmCommand, type PipelineStage } from '../shared/crm.ts';
+import type { PaymentReport } from '../shared/paymentWorkbook.ts';
 export { DomainError } from './validation.ts';
 
 type EntryRow = Entry & { lastTable: number | null };
@@ -34,6 +35,39 @@ async function entries(tx: Transaction, id: string) {
 
 function timed<T extends { time: number }>(rows: Timed<T>[]): T[] {
   return rows.map(row => ({ ...row, time: Number(row.time) }) as T);
+}
+
+async function clubPayments(tx: Transaction, clubId: string, tournamentIds: string[] | null = null) {
+  return timed<Payment>((await tx.query<Timed<Payment>>(
+    `SELECT p.player_id AS "playerId",t.id AS "tournamentId",t.name AS "tournamentName",p.time,p.amount,p.kind,p.id::int,p.method,p.waived,p.collected_at_tournament AS "collectedAtTournament"
+     FROM payments p JOIN tournaments t ON t.id=p.tournament_id
+     LEFT JOIN entries e ON e.tournament_id=p.tournament_id AND e.player_id=p.player_id
+     WHERE p.club_id=$1 AND NOT p.voided AND (p.kind='payment' OR e.status IS DISTINCT FROM 'registered')
+       AND ($2::text[] IS NULL OR p.tournament_id=ANY($2) OR p.collected_at_tournament=ANY($2))
+     ORDER BY p.time DESC,p.id DESC`, [clubId, tournamentIds])).rows);
+}
+
+export async function paymentReportData(db: PGlite, session: Session, ids: string[]): Promise<PaymentReport> {
+  return db.transaction(async tx => {
+    const clubId = session.club.id;
+    const { rows: schedule } = await tx.query<Pick<Tournament, 'id' | 'name' | 'startsAt'> & { entered: number; reentries: number }>(
+      `SELECT ${tournamentColumns},(manual_stats->>'entered')::int AS entered,(manual_stats->>'reentries')::int AS reentries
+       FROM tournaments WHERE club_id=$1`, [clubId]);
+    const byId = new Map(schedule.map(item => [item.id, item]));
+    const tournaments: PaymentReport['tournaments'] = [];
+    for (const id of ids) {
+      const tournament = byId.get(id);
+      if (!tournament) throw new DomainError('Турнир не найден', 404);
+      const all = await entries(tx, id);
+      const attended = all.filter(entry => entry.status !== 'registered');
+      tournaments.push({ tournament, entries: all, stats: {
+        entered: all.length ? attended.length : tournament.entered,
+        reentries: all.length ? attended.reduce((total, entry) => total + entry.reentries, 0) : tournament.reentries,
+      } });
+    }
+    const { rows: roster } = await tx.query<PaymentReport['roster'][number]>('SELECT id,name,nickname FROM players WHERE club_id=$1', [clubId]);
+    return { club: session.club, serverTime: Date.now(), tournaments, roster, payments: await clubPayments(tx, clubId, ids), schedule };
+  });
 }
 
 export async function snapshot(db: PGlite, session: Session, id: string): Promise<Snapshot> {
@@ -100,8 +134,7 @@ export async function snapshot(db: PGlite, session: Session, id: string): Promis
         [session.club.id])).rows.map(player => ({ ...player, registeredAt: Number(player.registeredAt), stage: isPipelineStage(player.stage) ? player.stage : 'lead' })) : [],
       visits: admin ? timed<Visit>((await tx.query<Timed<Visit>>(
         'SELECT e.player_id AS "playerId",t.id AS "tournamentId",t.name AS "tournamentName",e.visited_at AS time FROM entries e JOIN tournaments t ON t.id=e.tournament_id WHERE e.club_id=$1 AND e.visited_at IS NOT NULL ORDER BY e.visited_at DESC', [session.club.id])).rows) : [],
-      payments: finances ? timed<Payment>((await tx.query<Timed<Payment>>(
-        "SELECT p.player_id AS \"playerId\",t.id AS \"tournamentId\",t.name AS \"tournamentName\",p.time,p.amount,p.kind,p.id::int,p.method,p.waived,p.collected_at_tournament AS \"collectedAtTournament\" FROM payments p JOIN tournaments t ON t.id=p.tournament_id LEFT JOIN entries e ON e.tournament_id=p.tournament_id AND e.player_id=p.player_id WHERE p.club_id=$1 AND NOT p.voided AND (p.kind='payment' OR e.status IS DISTINCT FROM 'registered') ORDER BY p.time DESC,p.id DESC", [session.club.id])).rows) : [],
+      payments: finances ? await clubPayments(tx, session.club.id) : [],
       journal: admin ? timed<JournalItem>((await tx.query<Timed<JournalItem>>(
         'SELECT id::int,label,actor,time FROM journal WHERE tournament_id=$1 ORDER BY id DESC LIMIT 40', [id])).rows) : [],
       crm: finances ? crm : { ...crm, broadcasts: crm.broadcasts.map(item => ({ ...item, revenue: 0 })) },

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MemberRole } from '../shared/access';
-import type { Command, CommandResult, Session, Snapshot } from '../shared/model';
+import type { Command, CommandResult, Session, Snapshot, Tournament } from '../shared/model';
 import type { DoyleRows } from '../shared/doyleQueries';
-import { mapDoyleSnapshot } from './doyleAdapter';
+import { paymentReportName } from '../shared/payments';
+import { mapDoylePaymentReport, mapDoyleSnapshot } from './doyleAdapter';
 import { CLUB_HEADER, DOYLE_CLUB_ID, DOYLE_GATEWAY_ORIGIN, ONETABLE_APP_ORIGIN, workspaceClubId, workspacePath } from '../shared/workspace';
 
 export type OAuthProvider = 'telegram' | 'vk' | 'yandex';
@@ -368,20 +369,31 @@ export function useOffice(doyleTvTournament?: string) {
     const next = sessions.find(item => item.club.id === activeSession?.club.id && item.role === role && (role === 'display' || item.table === table));
     if (next) window.open('#' + new URLSearchParams({ session: next.token, tournament: id }), '_blank', 'noopener');
   }
-  async function exportPayments() {
-    if (isDoyleLive) {
-      throw new Error('Экспорт Excel доступен в локальном режиме или через админку Дойла');
+  async function exportPayments(tournaments: readonly Tournament[]) {
+    const tournamentIds = tournaments.map(item => item.id);
+    const headers = workspaceHeaders(prodMode ? undefined : { Authorization: 'Bearer ' + token }, activeSession?.club.id);
+    let file: Blob;
+    if (isDoyleLive && activeSession) {
+      const [{ rows }, { buildPaymentWorkbook }] = await Promise.all([
+        loadDoyleRows(headers, doyleGatewayAccess.current, doyleRoute.current),
+        import('../shared/paymentWorkbook'),
+      ]);
+      const report = await mapDoylePaymentReport(activeSession.club, tournamentIds, rows);
+      const bytes = await buildPaymentWorkbook(report).xlsx.writeBuffer() as unknown as ArrayBuffer;
+      file = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    } else {
+      headers.set('Content-Type', 'application/json');
+      const response = await fetch('/api/payments.xlsx', { method: 'POST', headers, body: JSON.stringify({ tournamentIds }) });
+      if (!response.ok) {
+        const err = await response.json().catch(() => null);
+        throw new Error(err?.error || 'Не удалось скачать отчёт');
+      }
+      file = await response.blob();
     }
-    const headers = workspaceHeaders(prodMode ? undefined : { Authorization: 'Bearer ' + token });
-    const response = await fetch(path + '/payments.xlsx', { headers });
-    if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error || 'Не удалось скачать отчёт');
-    }
-    const url = URL.createObjectURL(await response.blob());
+    const url = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'Оплаты — ' + (data?.tournament.name ?? 'турнир') + '.xlsx';
+    link.download = paymentReportName(tournaments);
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }

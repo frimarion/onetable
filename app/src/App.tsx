@@ -387,7 +387,8 @@ export function App() {
       {screen === 'accounts' && <ClubAccounts key={session.club.id} club={session.club} />}
       {screen === 'crm' && <Crm key={data.club.id} data={data} run={run} busy={busy} open={open} />}
       {screen === 'rating' && <RatingStudio key={data.club.id} data={data} busy={busy} run={run} />}
-      {screen === 'finance' && <ClubFinance key={data.club.id} data={data} openTournament={id => { office.setId(id); navigate('live'); }} />}
+      {screen === 'finance' && <ClubFinance key={data.club.id} data={data} exportPayments={office.exportPayments}
+        openTournament={id => { office.setId(id); navigate('live'); }} />}
       {dealer && !data.config.seating && <Heading title="Рассадка отключена" subtitle={data.tournament.name} />}
       {dealer && data.config.seating && <>
         <Heading title={'Стол ' + pad(session.table!)} subtitle={data.tournament.name + ' · ' + data.club.name} state={<State tournament={data.tournament} />} />

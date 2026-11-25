@@ -1,4 +1,5 @@
-import type { DoyleOverlay, DoyleResource } from '../shared/doyleQueries';
+import type { DoyleOverlay, DoyleResource, DoyleRows } from '../shared/doyleQueries';
+import type { PaymentReport } from '../shared/paymentWorkbook';
 import type {
   Club, Entry, JournalItem, Payment, Player, Snapshot, Table, Tournament, Visit,
 } from '../shared/model';
@@ -778,4 +779,24 @@ export async function mapDoyleSnapshot(
   void tournamentsByRoomId;
 
   return snapshot;
+}
+
+export async function mapDoylePaymentReport(club: Club, ids: string[], rows: DoyleRows): Promise<PaymentReport> {
+  const base = await mapDoyleSnapshot(club, ids[0], async resource => rows[resource], rows);
+  const byId = new Map((rows.tournaments as DoyleTournamentRow[]).map(row => [String(row.id), row]));
+  const rooms = new Map((rows.rooms as DoyleRoomRow[]).map(row => [row.room_id, row]));
+  const tournaments = await Promise.all(ids.map(async id => {
+    const tournament = byId.get(id);
+    if (!tournament) throw new Error('Турнир не найден');
+    if (base.tournament.id === id) return base;
+    const room = tournament.room_id ? rooms.get(tournament.room_id) : undefined;
+    const relevant: Partial<Record<DoyleResource, unknown[]>> = {
+      tournaments: [tournament],
+      rooms: room ? [room] : [],
+      registrations: (rows.registrations as DoyleRegistrationRow[]).filter(row => row.tournament_id === tournament.id),
+      results: (rows.results as DoyleResultRow[]).filter(row => row.tournament_id === tournament.id),
+    };
+    return mapDoyleSnapshot(club, id, async resource => relevant[resource] ?? []);
+  }));
+  return { ...base, tournaments };
 }

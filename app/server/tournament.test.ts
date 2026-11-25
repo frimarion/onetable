@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { seed, sessions } from './seed.ts';
-import { command, snapshot } from './tournament.ts';
+import { command, paymentReportData, snapshot } from './tournament.ts';
 import { publicSchedule } from './definitions.ts';
 import { onlineRegistration } from './registration.ts';
 import { planSeating } from './seating.ts';
-import { defaultConfig, formats } from '../shared/operations.ts';
+import { defaultConfig, formats, methods } from '../shared/operations.ts';
 import { matchesQuery } from '../shared/search.ts';
 import { buildGuestSummaries, computeCrmAnalytics, computeRetention, periodBounds, selectBroadcastRecipients } from '../shared/crm.ts';
 
@@ -609,6 +609,24 @@ test('очередь защищает от повторной записи, comp
   assert.equal(num(12), expectedCash);
   assert.equal(num(13), expectedTransfer);
   assert.equal(num(15), 700);
+
+  const batch = await paymentReportData(db, admin, [id, 'doyle-next']);
+  const combined = new ExcelJS.Workbook();
+  await combined.xlsx.load(await paymentWorkbook(batch) as never);
+  const overview = combined.getWorksheet('Оплаты')!;
+  const currentTotal = overview.getColumn(2).values.findIndex(value => value === snap.tournament.name);
+  const previousTotal = overview.getColumn(2).values.findIndex(value => value === batch.tournaments[1].tournament.name);
+  assert.ok(currentTotal >= 4 && previousTotal >= 4 && previousTotal !== currentTotal);
+  assert.equal(overview.getCell(currentTotal, 9).result, expectedReceived);
+  assert.equal(overview.getCell(previousTotal, 9).result, 0);
+  assert.equal(overview.getRow(currentTotal + 1).height, 15);
+  assert.deepEqual(overview.getCell(currentTotal + 1, 3).fill, overview.getCell(currentTotal + 2, 3).fill);
+  const operations = combined.getWorksheet('Операции')!;
+  const matchingReceipt = operations.getRows(4, operations.rowCount - 3)!.filter(row =>
+    row.getCell(3).value === batch.tournaments[1].tournament.name && row.getCell(4).value === 'Оплата' &&
+    row.getCell(5).value === methods.cash && row.getCell(6).value === 700);
+  assert.equal(matchingReceipt.length, 1);
+  assert.equal(matchingReceipt[0].getCell(8).value, snap.tournament.name);
 });
 
 test('вылет в нокаут-турнире сохраняет нокауты, а swapOutcome исправляет порядок и перепутанных игроков', async t => {

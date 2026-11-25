@@ -1,4 +1,4 @@
-import type { Payment } from './model.ts';
+import type { Payment, Tournament } from './model.ts';
 import { methods } from './operations.ts';
 
 export const paymentLabels: Record<Payment['kind'], string> = {
@@ -14,5 +14,9 @@ export function amountDue(items: Payment[]) {
 
 export function isCashReceiptFor(item: Payment, tournamentId: string) {
   return item.kind === 'payment' && (item.collectedAtTournament ?? item.tournamentId) === tournamentId && item.method !== 'prior';
+}
+
+export function paymentReportName(tournaments: readonly Pick<Tournament, 'name'>[]) {
+  return tournaments.length === 1 ? 'Оплаты — ' + tournaments[0].name + '.xlsx' : 'Оплаты по турнирам.xlsx';
 }
 

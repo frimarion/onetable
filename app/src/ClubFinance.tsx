@@ -6,6 +6,7 @@ import {
 import type { Payment, Snapshot, Tournament } from '../shared/model';
 import { amountDue, isCashReceiptFor } from '../shared/payments';
 import { Heading, State, format, money } from './widgets';
+import { PaymentReportButton, type ExportPayments } from './PaymentReport';
 
 type FinancePeriod = 'week' | 'month' | 'quarter' | 'year' | 'all' | 'custom';
 type ChartMode = 'per_tournament' | 'cumulative';
@@ -355,9 +356,10 @@ function RevenueChart({ rows, mode, openTournament }: {
   );
 }
 
-export function ClubFinance({ data, openTournament }: {
+export function ClubFinance({ data, openTournament, exportPayments }: {
   data: Snapshot;
   openTournament: (tournamentId: string) => void;
+  exportPayments: ExportPayments;
 }) {
   const [period, setPeriod] = useState<FinancePeriod>('all');
   const [chartMode, setChartMode] = useState<ChartMode>('per_tournament');
@@ -431,6 +433,7 @@ export function ClubFinance({ data, openTournament }: {
       <Heading
         title="Финансы клуба"
         subtitle={`${data.club.name} · сводка по турнирам и способам оплаты`}
+        actions={<PaymentReportButton tournaments={data.schedule} exportPayments={exportPayments} />}
       />
 
       <div className="crm-filter-bar finance-filter-bar">

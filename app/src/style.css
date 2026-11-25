@@ -1184,3 +1184,30 @@ button.result-person:not(:disabled):hover > svg { color: var(--accent); }
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+.payment-report-dialog { width: min(540px, calc(100% - 24px)); }
+.payment-report-dialog h2 { margin: 0; }
+.payment-report-dialog .search { width: 100%; }
+.payment-report-dialog .search input { flex: 1; }
+.payment-report-options {
+  max-height: min(360px, 45dvh);
+  overflow: auto;
+  margin: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.payment-report-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 7px 6px;
+  cursor: pointer;
+}
+.payment-report-option + .payment-report-option { border-top: 1px solid var(--line); }
+.payment-report-option:hover, .payment-report-option:focus-within { background: var(--raised); }
+.payment-report-option input { width: 18px; height: 18px; accent-color: var(--accent); }
+.payment-report-option strong, .payment-report-option small { display: block; overflow-wrap: anywhere; }
+.payment-report-option small { color: var(--muted); margin-top: 2px; }
+.payment-report-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.payment-report-dialog .button { min-height: 44px; }

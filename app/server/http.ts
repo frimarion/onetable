@@ -13,10 +13,10 @@ import {
   completeOAuthFlow, OAUTH_STATE_COOKIE, oauthProviderStatus, oauthReturnUrl, oauthStateCookieHeader, startOAuthFlow, takePendingOAuthFlow,
   verifyTelegramLogin, type OAuthProvider,
 } from './oauth.ts';
-import { command, DomainError, snapshot } from './tournament.ts';
+import { command, DomainError, paymentReportData, snapshot } from './tournament.ts';
 import { publicSchedule } from './definitions.ts';
 import { onlineRegistration } from './registration.ts';
-import { paymentWorkbook } from './paymentWorkbook.ts';
+import { paymentReportIds, sendPaymentWorkbook } from './paymentWorkbook.ts';
 import { canWriteDoyle, hasDoyleAccess, readDoyleRows, usesDoyleData, writeDoyleCommand } from './doyle.ts';
 import { CLUB_HEADER, DOYLE_CLUB_ID, DOYLE_GATEWAY_ORIGIN, ONETABLE_APP_ORIGIN } from '../shared/workspace.ts';
 import { issueDoyleReadTicket, redeemDoyleReadTicket } from './doyleGateway.ts';
@@ -453,23 +453,18 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
 
   const createMatch = url.pathname === '/api/clubs/' + ctx.club.id + '/tournaments';
   const tMatch = /^\/api\/tournaments\/([a-zA-Z0-9_-]+)(\/(?:commands|payments\.xlsx))?$/.exec(url.pathname);
-  if (!tMatch && !createMatch) return sendJson(res, 404, { error: 'Страница не найдена' });
-
   const tournamentId = tMatch?.[1] ?? null;
+  const batchReport = method === 'POST' && url.pathname === '/api/payments.xlsx';
 
-  if (method === 'GET' && tournamentId && tMatch?.[2] === '/payments.xlsx') {
+  if (batchReport || (method === 'GET' && tournamentId && tMatch?.[2] === '/payments.xlsx')) {
     if (ctx.memberRole !== 'owner') {
       throw new DomainError('Нет доступа к финансовому отчёту', 403);
     }
-    const data = await snapshot(clubDb, ctx.session, tournamentId);
-    const file = await paymentWorkbook(data);
-    res.writeHead(200, {
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('Оплаты — ' + data.tournament.name + '.xlsx').replaceAll("'", '%27'),
-      'Cache-Control': 'no-store',
-    });
-    return res.end(file);
+    const ids = batchReport ? paymentReportIds((await readJson(req))?.tournamentIds) : [tournamentId!];
+    return sendPaymentWorkbook(res, await paymentReportData(clubDb, ctx.session, ids));
   }
+
+  if (!tMatch && !createMatch) return sendJson(res, 404, { error: 'Страница не найдена' });
 
   if (method === 'GET' && tournamentId && !tMatch?.[2]) {
     return sendJson(res, 200, await snapshot(clubDb, ctx.session, tournamentId));
