@@ -10,7 +10,7 @@ import { TournamentWeek } from './TournamentWeek';
 import { RatingStudio } from './RatingBuilder';
 import { ClubFinance } from './ClubFinance';
 import { MobileNav } from './MobileNav';
-import { OAuthProviderIcon, ProfileMenu, TelegramWidget, type OAuthResult } from './ProfileMenu';
+import { OAuthProviderIcon, ProfileMenu, requestTelegramOidcToken, TelegramWidget, type OAuthResult } from './ProfileMenu';
 import { usePreferences } from './preferences';
 import { ClubAccounts } from './ClubAccounts';
 import { StaffTournament } from './StaffTournament';
@@ -45,6 +45,7 @@ function ProdAuthScreen({ busy, onLogin, onLoginTelegram, onAcceptInvite }: {
   const [existing, setExisting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [err, setErr] = useState(() => params.get('oauth_error') || '');
+  const [tgBusy, setTgBusy] = useState(false);
   const [providers, setProviders] = useState<OAuthProvidersStatus | null>(null);
 
   useEffect(() => {
@@ -68,6 +69,19 @@ function ProdAuthScreen({ busy, onLogin, onLoginTelegram, onAcceptInvite }: {
       await onLoginTelegram(user);
     } catch (reason) {
       setErr(reason instanceof Error ? reason.message : 'Ошибка входа через Telegram');
+    }
+  }
+
+  async function handleTelegramOidc(clientId: string) {
+    setErr('');
+    setTgBusy(true);
+    try {
+      const idToken = await requestTelegramOidcToken(clientId);
+      if (idToken) await onLoginTelegram({ idToken });
+    } catch (reason) {
+      setErr(reason instanceof Error ? reason.message : 'Ошибка входа через Telegram');
+    } finally {
+      setTgBusy(false);
     }
   }
 
@@ -129,11 +143,16 @@ function ProdAuthScreen({ busy, onLogin, onLoginTelegram, onAcceptInvite }: {
         <div className="auth-oauth">
           <div className="auth-oauth-divider"><span>или войти через</span></div>
           <div className="auth-oauth-buttons">
-            {providers.telegram.enabled && providers.telegram.mode === 'oidc' && (
-              <a className="button oauth-btn oauth-telegram" href={`/api/auth/oauth/telegram/start?mode=login&returnTo=${encodeURIComponent(location.pathname)}`}>
+            {providers.telegram.enabled && providers.telegram.mode === 'oidc' && providers.telegram.clientId && (
+              <button
+                type="button"
+                className="button oauth-btn oauth-telegram"
+                disabled={busy || tgBusy}
+                onClick={() => void handleTelegramOidc(providers.telegram.clientId!)}
+              >
                 <OAuthProviderIcon provider="telegram" />
-                <span>Войти через Telegram</span>
-              </a>
+                <span>{tgBusy ? 'Входим через Telegram…' : 'Войти через Telegram'}</span>
+              </button>
             )}
             {providers.vk.enabled && (
               <a className="button oauth-btn oauth-vk" href={`/api/auth/oauth/vk/start?mode=login&returnTo=${encodeURIComponent(location.pathname)}`}>

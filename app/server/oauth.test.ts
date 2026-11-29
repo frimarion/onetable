@@ -3,7 +3,7 @@ import { createHash, createHmac, generateKeyPairSync, sign as cryptoSign } from 
 import { test } from 'node:test';
 import {
   completeOAuthFlow, oauthProviderStatus, oauthReturnUrl, startOAuthFlow,
-  takePendingOAuthFlow, verifyTelegramIdToken, verifyTelegramLogin,
+  takePendingOAuthFlow, TELEGRAM_FALLBACK_JWKS, verifyTelegramIdToken, verifyTelegramLogin, verifyTelegramOidcIdToken,
 } from './oauth.ts';
 import { validateAvatarUrl } from './auth.ts';
 
@@ -82,6 +82,7 @@ test('startOAuthFlow и oauthProviderStatus: формируют актуальн
     const status = oauthProviderStatus();
     assert.equal(status.telegram.enabled, true);
     assert.equal(status.telegram.mode, 'oidc');
+    assert.equal(status.telegram.clientId, 'tg-client-1');
     assert.equal(status.vk.enabled, true);
     assert.equal(status.yandex.enabled, true);
 
@@ -131,6 +132,18 @@ test('startOAuthFlow и oauthProviderStatus: формируют актуальн
       else process.env[k] = v;
     }
   }
+});
+
+test('OAuth Telegram OIDC fallback JWKS: при недоступности oauth.telegram.org использует зашитый ключ без 502', async ({ mock }) => {
+  assert.ok(TELEGRAM_FALLBACK_JWKS.length > 0 && TELEGRAM_FALLBACK_JWKS[0].kid === 'oidc-1');
+  mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('fetch failed', { cause: new Error('ETIMEDOUT') });
+  });
+  // Некорректный токен должен отклоняться локально как 401 (не 502 из-за недоступности oauth.telegram.org)
+  await assert.rejects(
+    verifyTelegramOidcIdToken('a.b.c', 'tg-client-1'),
+    (err: unknown) => err instanceof Error && /Некорректный формат токена|Неподдерживаемый алгоритм|Недействительная подпись/.test(err.message),
+  );
 });
 
 test('Возврат после OAuth сохраняет адрес кабинета и параметры', () => {
