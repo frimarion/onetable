@@ -11,7 +11,7 @@ import {
 } from './auth.ts';
 import {
   completeOAuthFlow, OAUTH_STATE_COOKIE, oauthProviderStatus, oauthReturnUrl, oauthStateCookieHeader, startOAuthFlow, takePendingOAuthFlow,
-  verifyTelegramLogin, type OAuthProvider,
+  verifyTelegramLogin, verifyTelegramOidcIdToken, type OAuthProvider,
 } from './oauth.ts';
 import { command, DomainError, snapshot } from './tournament.ts';
 import { publicSchedule } from './definitions.ts';
@@ -206,7 +206,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     const body = await readJson(req);
     const mode = body.mode === 'link' ? 'link' : 'login';
     const rawTelegram = (body.auth && typeof body.auth === 'object' ? body.auth : body) as Record<string, unknown>;
-    const identity = verifyTelegramLogin(rawTelegram);
+    const idToken = String(body.idToken ?? body.id_token ?? rawTelegram.idToken ?? rawTelegram.id_token ?? '').trim();
+    const identity = idToken
+      ? await verifyTelegramOidcIdToken(idToken)
+      : verifyTelegramLogin(rawTelegram);
     if (mode === 'link') {
       const ctx = await resolveSession(pg, rawSessionToken, activeClub);
       if (!ctx) return sendJson(res, 401, { error: 'Требуется вход в кабинет' });
