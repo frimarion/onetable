@@ -5,6 +5,9 @@ import { request } from '../api';
 import { Heading, Person, format, money } from '../widgets';
 import { BigGameFeedbackTab } from './BigGameFeedbackTab';
 import { BigGameFinanceReportsTab } from './BigGameFinanceReportsTab';
+import { MarketingCampaigns } from './MarketingCampaigns';
+import { PartnershipTab } from './PartnershipTab';
+import { MarketingOverview } from './MarketingOverview';
 import { BigGameChats } from './BigGameChats';
 import { BigGameHallTab } from './BigGameHallTab';
 
@@ -114,7 +117,7 @@ type ReceptionGuestCard = {
   zoneBookings: ReceptionZoneBooking[];
 };
 
-type HubTab = 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'feedback' | 'audit';
+type HubTab = 'partners' | 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'feedback' | 'audit';
 
 const dateTimeFmt = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit',
@@ -303,6 +306,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
 
       {overview && (
         <div className="tabs" aria-label="Разделы экосистемы BIG GAME">
+          {overview?.actor.permissions.includes('partners') && <button type="button" aria-pressed={tab==='partners'} onClick={()=>setTab('partners')}>Партнёрства</button>}
           {overview?.actor.permissions.includes('chats') && <button type="button" aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>Чаты</button>}
           <button type="button" aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>
             Сводка и мост
@@ -341,6 +345,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
 
       {loading && !overview && <p className="empty">Подключаемся к сервису приложения BIG GAME…</p>}
 
+      {overview?.actor.permissions.includes('partners') && tab==='partners' && <PartnershipTab />}
       {overview?.actor.permissions.includes('chats') && tab === 'chats' && <BigGameChats />}
       {overview && tab === 'overview' && (
         <div className="crm-stack">
@@ -359,7 +364,8 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
             <span className="crm-consent-pill ok">МСК {overview.todayMsk}</span>
           </div>
 
-          <section className="panel crm-metrics-grid" aria-label="Показатели приложения BIG GAME">
+          {overview.actor.permissions.includes('marketing') && <><MarketingOverview /><MarketingCampaigns /></>}
+          <section className="panel crm-metrics-grid"  aria-label="Показатели приложения BIG GAME">
             <div className="crm-metric-cell">
               <span>Гостей в приложении</span>
               <strong>{format.format(overview.metrics.totalGuests)}</strong>
