@@ -1,9 +1,11 @@
-export type MemberRole = 'owner' | 'admin' | 'floor' | 'dealer';
+export type MemberRole = 'owner' | 'admin' | 'marketer' | 'concierge' | 'floor' | 'dealer';
 export type StaffRole = Exclude<MemberRole, 'owner'>;
 
 export const roleLabels: Record<MemberRole, string> = {
   owner: 'Владелец',
   admin: 'Менеджер',
+  marketer: 'Маркетолог',
+  concierge: 'Консьерж / ресепшен',
   floor: 'Флор',
   dealer: 'Дилер',
 };

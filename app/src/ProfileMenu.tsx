@@ -26,6 +26,8 @@ export type OAuthResult = { kind: 'ok' | 'err'; text: string };
 const ROLE_LABELS: Record<MemberRole, string> = {
   owner: 'Владелец',
   admin: 'Администратор',
+  marketer: 'Маркетолог',
+  concierge: 'Консьерж / ресепшен',
   floor: 'Флор',
   dealer: 'Дилер',
 };

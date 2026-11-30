@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, CalendarPlus, ChevronLeft, ChevronRight, Clock3, ExternalLink, Eye, EyeOff, LayoutGrid, Plus, Trophy, UserRoundCog, UsersRound, Wallet, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, CalendarPlus, ChevronLeft, ChevronRight, Clock3, ExternalLink, Eye, EyeOff, LayoutGrid, Plus, ShieldCheck, Trophy, UserRoundCog, UsersRound, Wallet, X } from 'lucide-react';
 import { request, useOffice, type OAuthProvidersStatus } from './api';
 import { Brand, Heading, pad, Person, State, Timer, money, startLabel } from './widgets';
 import { Crm, Dialog, bustModal, type Modal } from './crm';
@@ -15,8 +15,11 @@ import { usePreferences } from './preferences';
 import { ClubAccounts } from './ClubAccounts';
 import { StaffTournament } from './StaffTournament';
 import { scheduleHref } from './PublicSchedule';
+import { BIGGAME_CLUB_ID } from '../shared/workspace';
 
-type View = 'live' | 'crm' | 'rating' | 'finance' | 'tournaments' | 'create' | 'edit' | 'week' | 'accounts';
+const BigGameHub = lazy(() => import('./biggame/BigGameHub'));
+
+type View = 'live' | 'crm' | 'biggame' | 'rating' | 'finance' | 'tournaments' | 'create' | 'edit' | 'week' | 'accounts';
 
 function buildPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -233,6 +236,7 @@ export function App() {
 
   const accounts = prodAuth?.role === 'owner';
   const finances = !prodMode || accounts;
+  const isBigGame = session?.club.id === BIGGAME_CLUB_ID;
   const staffDesk = prodMode && (session?.role === 'floor' || session?.role === 'dealer');
   const clubSelector = session && sessions.length > 1 && <div className="club-switch">
     <label htmlFor="club">Рабочее пространство</label>
@@ -252,7 +256,8 @@ export function App() {
       {!staffDesk && <aside className="sidebar">
         {clubSelector}
         <nav aria-label="Разделы клуба">
-          <button className={view !== 'accounts' ? 'selected' : ''} onClick={() => setView('tournaments')}><LayoutGrid size={18} /> Турниры</button>
+          <button className={view !== 'accounts' && view !== 'biggame' ? 'selected' : ''} onClick={() => setView('tournaments')}><LayoutGrid size={18} /> Турниры</button>
+          {isBigGame && <button className={view === 'biggame' ? 'selected' : ''} onClick={() => setView('biggame')}><ShieldCheck size={18} /> Экосистема BG</button>}
           {accounts && <button className={view === 'accounts' ? 'selected' : ''} onClick={() => setView('accounts')}><UserRoundCog size={18} /> Учётные записи</button>}
         </nav>
       </aside>}
@@ -264,6 +269,7 @@ export function App() {
         </> : staffDesk ? (data ? <StaffTournament key={data.club.id} data={data} tableNo={session.table} busy={busy}
           run={run} setId={id => { office.setId(id); setModal(undefined); }} open={open} />
           : <Heading title={error || (waitingForTournament ? 'Нет доступных турниров' : 'Загружаем турнир…')} subtitle={session.club.name} />)
+          : view === 'biggame' && isBigGame ? <Suspense fallback={<Heading title="Экосистема BIG GAME" subtitle="Загружаем модуль…" />}><BigGameHub key={session.club.id} club={session.club} /></Suspense>
           : view === 'accounts' && accounts ? <ClubAccounts key={session.club.id} club={session.club} />
             : view === 'create' ? <TournamentEditor data={{ club: session.club, presets: [], ratingPresets: [] }} creating busy={busy} run={run}
               back={() => setView('tournaments')} created={() => setView('live')} published={() => setView('live')} />
@@ -272,7 +278,8 @@ export function App() {
               } />}
       </main>
       {!staffDesk && <MobileNav label="Разделы клуба" busy={busy} items={[
-        { label: 'Турниры', Icon: LayoutGrid, action: () => setView('tournaments'), active: view !== 'accounts' },
+        { label: 'Турниры', Icon: LayoutGrid, action: () => setView('tournaments'), active: view !== 'accounts' && view !== 'biggame' },
+        ...(isBigGame ? [{ label: 'BIG GAME', Icon: ShieldCheck, action: () => setView('biggame'), active: view === 'biggame' }] : []),
         ...(accounts ? [{ label: 'Учётные записи', Icon: UserRoundCog, action: () => setView('accounts'), active: view === 'accounts' }] : []),
       ]} />}
       {data && modal && <Dialog modal={modal} data={data} finances={finances} run={run} close={() => setModal(undefined)} busy={busy} notice={notice} change={open} />}
@@ -293,9 +300,9 @@ export function App() {
 
   const dealer = session.role === 'dealer';
   const currentView = view ?? prefs.startView;
-  const allowedView = (currentView === 'accounts' && !accounts) || (currentView === 'finance' && !finances) ? 'tournaments' : currentView;
+  const allowedView = (currentView === 'accounts' && !accounts) || (currentView === 'finance' && !finances) || (currentView === 'biggame' && !isBigGame) ? 'tournaments' : currentView;
   const screen = dealer ? 'dealer' : allowedView === 'live' && data.tournament.state === 'draft' ? 'edit' : allowedView;
-  const breadcrumb = screen === 'accounts' ? 'Учётные записи' : screen === 'crm' ? 'CRM' : screen === 'rating' ? 'Рейтинг' : screen === 'finance' ? 'Финансы' : dealer ? 'Планшет дилера' : 'Турниры';
+  const breadcrumb = screen === 'accounts' ? 'Учётные записи' : screen === 'biggame' ? 'Экосистема BIG GAME' : screen === 'crm' ? 'CRM' : screen === 'rating' ? 'Рейтинг' : screen === 'finance' ? 'Финансы' : dealer ? 'Планшет дилера' : 'Турниры';
   function navigate(next: View) {
     setView(next);
     window.scrollTo(0, 0);
@@ -322,10 +329,11 @@ export function App() {
     {!dealer && <aside className="sidebar">
       {clubSelector}
       <nav aria-label="Разделы клуба">
-        <button disabled={busy} className={screen !== 'crm' && screen !== 'rating' && screen !== 'finance' && screen !== 'accounts' ? 'selected' : ''} onClick={() => setView('tournaments')}><LayoutGrid size={18} /> Турниры</button>
+        <button disabled={busy} className={screen !== 'crm' && screen !== 'biggame' && screen !== 'rating' && screen !== 'finance' && screen !== 'accounts' ? 'selected' : ''} onClick={() => setView('tournaments')}><LayoutGrid size={18} /> Турниры</button>
         {finances && <button disabled={busy} className={screen === 'finance' ? 'selected' : ''} onClick={() => setView('finance')}><Wallet size={18} /> Финансы</button>}
         <button disabled={busy} className={screen === 'rating' ? 'selected' : ''} onClick={() => setView('rating')}><Trophy size={18} /> Рейтинг</button>
         <button disabled={busy} className={screen === 'crm' ? 'selected' : ''} onClick={() => setView('crm')}><UsersRound size={18} /> CRM клуба</button>
+        {isBigGame && <button disabled={busy} className={screen === 'biggame' ? 'selected' : ''} onClick={() => navigate('biggame')}><ShieldCheck size={18} /> Экосистема BG</button>}
         {accounts && <button disabled={busy} className={screen === 'accounts' ? 'selected' : ''} onClick={() => navigate('accounts')}><UserRoundCog size={18} /> Учётные записи</button>}
       </nav>
       <div className="sidebar-bottom">
@@ -404,6 +412,7 @@ export function App() {
       {screen === 'live' && <Live key={data.tournament.id} data={data} busy={busy} run={run} external={external} open={open} exportPayments={office.exportPayments} finances={finances} nativeDealer={prodMode}
         back={() => navigate('tournaments')} edit={() => { setNotice(''); navigate('edit'); }} crm={() => navigate('crm')} />}
       {screen === 'accounts' && <ClubAccounts key={session.club.id} club={session.club} />}
+      {screen === 'biggame' && isBigGame && <Suspense fallback={<Heading title="Экосистема BIG GAME" subtitle="Загружаем модуль…" />}><BigGameHub key={data.club.id} club={data.club} /></Suspense>}
       {screen === 'crm' && <Crm key={data.club.id} data={data} run={run} busy={busy} open={open} />}
       {screen === 'rating' && <RatingStudio key={data.club.id} data={data} busy={busy} run={run} />}
       {screen === 'finance' && <ClubFinance key={data.club.id} data={data} exportPayments={office.exportPayments}
@@ -436,6 +445,7 @@ export function App() {
       ...(finances ? [{ label: 'Финансы', Icon: Wallet, action: () => navigate('finance'), active: screen === 'finance' }] : []),
       { label: 'Рейтинг', Icon: Trophy, action: () => navigate('rating'), active: screen === 'rating' },
       { label: 'CRM', Icon: UsersRound, action: () => navigate('crm'), active: screen === 'crm' },
+      ...(isBigGame ? [{ label: 'BIG GAME', Icon: ShieldCheck, action: () => navigate('biggame'), active: screen === 'biggame' }] : []),
       ...(accounts ? [{ label: 'Учётные записи', Icon: UserRoundCog, action: () => navigate('accounts'), active: screen === 'accounts' }] : []),
     ]} />}
     {modal && <Dialog modal={modal} data={data} finances={finances} run={run} close={() => setModal(undefined)} busy={busy} notice={notice} change={open} />}

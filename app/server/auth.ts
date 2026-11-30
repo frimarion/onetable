@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from
 import type { Transaction } from '@electric-sql/pglite';
 import type { ClubAccounts, MemberRole } from '../shared/access.ts';
 import type { Club, Session } from '../shared/model.ts';
+import { BIGGAME_CLUB_ID } from '../shared/workspace.ts';
 import type { PgAdapter } from './pgAdapter.ts';
 import { DomainError } from './validation.ts';
 import type { OAuthProvider, VerifiedIdentity } from './oauth.ts';
@@ -317,14 +318,19 @@ export async function createInvite(
   requireOwner(actor);
   const normEmail = email.trim().toLowerCase();
   if (normEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail)) throw new DomainError('Укажите корректный email', 400);
-  if (role !== 'admin' && role !== 'floor' && role !== 'dealer') throw new DomainError('Выберите роль сотрудника', 400);
+  const clubId = actor.club.id;
+  const allowedRoles: readonly string[] = clubId === BIGGAME_CLUB_ID
+    ? ['admin', 'marketer', 'concierge', 'floor', 'dealer']
+    : ['admin', 'floor', 'dealer'];
+  if (typeof role !== 'string' || !allowedRoles.includes(role)) {
+    throw new DomainError('Выберите роль сотрудника', 400);
+  }
   if (role === 'dealer' && (typeof table !== 'number' || !Number.isInteger(table) || table < 1 || table > 20)) {
     throw new DomainError('Укажите номер стола дилера', 400);
   }
   const token = randomToken(32);
   const now = Date.now();
   const expiresAt = now + INVITE_TTL_MS;
-  const clubId = actor.club.id;
 
   await pg.systemTransaction(async tx => {
     await lockClub(tx, clubId);

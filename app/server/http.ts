@@ -18,7 +18,8 @@ import { publicSchedule } from './definitions.ts';
 import { onlineRegistration } from './registration.ts';
 import { paymentReportIds, sendPaymentWorkbook } from './paymentWorkbook.ts';
 import { canWriteDoyle, hasDoyleAccess, readDoyleRows, usesDoyleData, writeDoyleCommand } from './doyle.ts';
-import { CLUB_HEADER, DOYLE_CLUB_ID, DOYLE_GATEWAY_ORIGIN, ONETABLE_APP_ORIGIN } from '../shared/workspace.ts';
+import { handleBigGameOfficeRequest, syncBigGameGuestsToOneTableDb, verifyBigGameInternalSyncSecret } from './biggame.ts';
+import { BIGGAME_CLUB_ID, CLUB_HEADER, DOYLE_CLUB_ID, DOYLE_GATEWAY_ORIGIN, ONETABLE_APP_ORIGIN } from '../shared/workspace.ts';
 import { issueDoyleReadTicket, redeemDoyleReadTicket } from './doyleGateway.ts';
 import { notifyOfficeUpdate, subscribeToOfficeUpdates } from './officeUpdates.ts';
 
@@ -358,6 +359,18 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     return sendJson(res, 200, result);
   }
 
+  // ── Внутренняя доставка базы гостей из сервиса BIG GAME (Outbox) ───────────
+  if (method === 'POST' && url.pathname === '/api/internal/biggame/sync-guests') {
+    checkRateLimit('bgsync:' + ip, 30, 60_000);
+    verifyBigGameInternalSyncSecret(req, ip);
+    const body = await readJson(req);
+    const synced = await syncBigGameGuestsToOneTableDb(pg.forClub(BIGGAME_CLUB_ID), BIGGAME_CLUB_ID, body);
+    if (synced.inserted > 0 || synced.updated > 0 || synced.anonymized > 0) {
+      notifyOfficeUpdate(BIGGAME_CLUB_ID);
+    }
+    return sendJson(res, 200, synced);
+  }
+
   // ── ТВ-дисплей по 256-битному токену (только чтение одного турнира) ────────
   const tvMatch = /^\/api\/tv\/([a-zA-Z0-9_-]{20,120})$/.exec(url.pathname);
   if (method === 'GET' && tvMatch) {
@@ -372,6 +385,19 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
 
   if (method === 'GET' && url.pathname === '/api/office/updates') {
     return subscribeToOfficeUpdates(ctx.club.id, res);
+  }
+
+  if (url.pathname === '/api/biggame' || url.pathname.startsWith('/api/biggame/')) {
+    if (method !== 'GET' && method !== 'HEAD') {
+      const origin = (SECURE_COOKIES ? 'https://' : 'http://') + req.headers.host;
+      if (req.headers.origin !== origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+        throw new DomainError('Недопустимый источник запроса', 403);
+      }
+    }
+    const body = method === 'GET' || method === 'HEAD' ? undefined : await readJson(req);
+    const proxied = await handleBigGameOfficeRequest(pg, ctx, method, url, body);
+    if (proxied.notifyOffice) notifyOfficeUpdate(ctx.club.id);
+    return sendJson(res, proxied.status, proxied.data);
   }
 
   if (method === 'GET' && url.pathname === '/api/doyle/snapshot') {

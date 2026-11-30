@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, Trash2 } from 'lucide-react';
 import { roleLabels, type ClubAccounts as AccountList, type StaffRole } from '../shared/access';
 import type { Club } from '../shared/model';
+import { BIGGAME_CLUB_ID } from '../shared/workspace';
 import { request } from './api';
 import { Heading } from './widgets';
 
@@ -76,7 +77,13 @@ export function ClubAccounts({ club }: { club: Club }) {
         <div className="fields-grid">
           <label>Email<input name="email" type="email" maxLength={254} required disabled={busy} /></label>
           <label>Роль<select value={role} onChange={event => setRole(event.target.value as StaffRole)} disabled={busy}>
-            <option value="admin">Менеджер</option><option value="floor">Флор</option><option value="dealer">Дилер</option>
+            <option value="admin">Менеджер</option>
+            {club.id === BIGGAME_CLUB_ID && <>
+              <option value="marketer">Маркетолог</option>
+              <option value="concierge">Консьерж / ресепшен</option>
+            </>}
+            <option value="floor">Флор</option>
+            <option value="dealer">Дилер</option>
           </select></label>
           {role === 'dealer' && <label>Номер стола<input name="table" type="number" min={1} max={20} required disabled={busy} /></label>}
         </div>
