@@ -54,17 +54,19 @@ export function MarketingCampaigns({partnerId,active=true,onChange}:{partnerId?:
     catch {setError('Скопируйте ссылку из поля вручную.');}
   }
   return <section className="panel crm-panel"><div className="panel-head"><h3>Ссылки кампаний</h3>
-    <button type="button" onClick={()=>{setError('');setRevision(v=>v+1);}}>Обновить</button></div>
-    {error && <p role="alert">{error}</p>}
-    {list && <>{active && <form onSubmit={create} className="crm-stack">
+    <button className="button compact" type="button" onClick={()=>{setError('');setRevision(v=>v+1);}}>Обновить</button></div>
+    <div className="crm-panel-body">
+    {error && <p className="alert" role="alert">{error}</p>}
+    {!list && !error && <p role="status">Загружаем кампании…</p>}
+    {list && <>{active && <form onSubmit={create} className="admin-form bg-campaign-form">
       <label>Название кампании <input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
       {partnerId ? <label>Затраты кампании, ₽ <input name="cost" type="number" min="0" max="2147483647" step="1" defaultValue="0" required/></label> : <label>Источник <select value={source} onChange={e=>setSource(e.target.value)}>{Object.entries(list.sources).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>}
-      <button disabled={busy || !name.trim()}>Создать кампанию</button></form>}
-      {items.length>0 && <table><thead><tr><th>Кампания</th><th>Источник</th><th>Открытия</th><th>Уникальные гости</th></tr></thead>
-      <tbody>{items.map(c=><tr key={c.code}><th scope="row"><button type="button" aria-pressed={code===c.code} onClick={()=>{setKind('web');setCode(c.code);}}>{c.name}</button></th>
-        <td>{c.source}</td><td>{c.opens}</td><td>{c.guests}</td></tr>)}</tbody></table>}
-      {selected && <section className="crm-stack"><h4>{selected.name}</h4>
-        {partnerId && <form key={selected.code+':'+selected.cost_rub} onSubmit={async e=>{
+      <button className="button primary" disabled={busy || !name.trim()}>Создать кампанию</button></form>}
+      {items.length>0 && <div className="bg-table"><table><thead><tr><th>Кампания</th><th>Источник</th><th>Открытия</th><th>Уникальные гости</th></tr></thead>
+      <tbody>{items.map(c=><tr key={c.code}><th scope="row"><button className="bg-link" type="button" aria-pressed={code===c.code} onClick={()=>{setKind('web');setCode(c.code);}}>{c.name}</button></th>
+        <td>{list.sources[c.source] || c.source}</td><td>{c.opens}</td><td>{c.guests}</td></tr>)}</tbody></table></div>}
+      {selected && <section className="admin-form bg-campaign-details"><h4>{selected.name}</h4>
+        {partnerId && <form className="admin-form" key={selected.code+':'+selected.cost_rub} onSubmit={async e=>{
           e.preventDefault();
           const cost=Number(new FormData(e.currentTarget).get('cost'));
           setBusy(true);setError('');
@@ -73,17 +75,18 @@ export function MarketingCampaigns({partnerId,active=true,onChange}:{partnerId?:
             setRevision(v=>v+1);onChange?.();
           } catch(e){setError(String(e));} finally {setBusy(false);}
         }}><label>Фактические затраты кампании, ₽ <input name="cost" required type="number" min="0" max="2147483647" step="1" defaultValue={selected.cost_rub}/></label>
-        <button disabled={busy}>Сохранить затраты</button></form>}
+        <button className="button" disabled={busy}>Сохранить затраты</button></form>}
         <label>Куда ведёт ссылка <select value={kind} onChange={e=>setKind(e.target.value as Kind)}>
           <option value="web">Веб-приложение</option><option value="telegram" disabled={!selected.links.telegram}>Telegram Mini App</option>
           <option value="bot" disabled={!selected.links.bot}>Чат с ботом (/start)</option>
         </select></label>
         {url && <><input aria-label="Ссылка кампании" value={url} readOnly onFocus={e=>e.target.select()}/>
-          <button type="button" onClick={()=>void copy(url)}>{copied===url?'Скопировано':'Скопировать ссылку'}</button>
+          <button className="button" type="button" onClick={()=>void copy(url)}>{copied===url?'Скопировано':'Скопировать ссылку'}</button>
           {qr.key===key && <><img width={180} src={qr.src} alt={'QR-код кампании '+selected.name}/>
             <a href={qr.src} download={selected.code+'-'+kind+'.svg'}>Скачать QR-код SVG</a></>}
         </>}
       </section>}
     </>}
+    </div>
   </section>;
 }

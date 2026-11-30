@@ -39,20 +39,22 @@ export function PartnershipTab(){
   }
   const categories=report?.categories || [];
   return <div className="crm-stack"><section className="panel crm-panel">
-    <div className="panel-head"><h3>Партнёры клуба</h3><button disabled={busy} onClick={()=>{setError('');setSelected('');setEditing(true);}}>Добавить партнёра</button></div>
-    {error && <p role="alert">{error}</p>}
+    <div className="panel-head"><h3>Партнёры клуба</h3><button className="button primary" disabled={busy} onClick={()=>{setError('');setSelected('');setEditing(true);}}>Добавить партнёра</button></div>
+    <div className="crm-panel-body">
+    {error && <p className="alert" role="alert">{error}</p>}
     {!report && !error && <p>Загрузка партнёров…</p>}
-    {report && <><label>Карточка партнёра <select value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEditing(false);setError('');}}>
-      <option value="">Выберите партнёра</option>{report.items.map(p=><option key={p.id} value={p.id}>{p.name}{p.active?'':' · архив'}</option>)}</select></label>
-    {editing ? <form key={selected} onSubmit={save} className="crm-stack">
+    {report && <>{report.items.length > 0 && <div className="admin-form bg-partner-select"><label>Карточка партнёра <select value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEditing(false);setError('');}}>
+      <option value="">Выберите партнёра</option>{report.items.map(p=><option key={p.id} value={p.id}>{p.name}{p.active?'':' · архив'}</option>)}</select></label></div>}
+    {!report.items.length && !editing && <p className="empty">Партнёров пока нет</p>}
+    {editing ? <form key={selected} onSubmit={save} className="admin-form bg-partner-form">
       <label>Название <input name="name" required maxLength={120} defaultValue={partner?.name}/></label>
       <label>Категория <select name="category" defaultValue={partner?.category}>{Array.from(new Set([...categories,...(partner?[partner.category]:[])])).map(c=><option key={c}>{c}</option>)}</select></label>
       <label>Контакт <input name="contact" maxLength={200} defaultValue={partner?.contact}/></label>
       <label>Условия сотрудничества <textarea name="terms" maxLength={2000} defaultValue={partner?.terms}/></label>
       <label>Общие затраты вне кампаний, ₽ <input name="cost" type="number" step="1" min="0" max="2147483647" required defaultValue={partner?.cost_rub ?? 0}/></label>
-      <label><input name="active" type="checkbox" defaultChecked={partner?.active ?? true}/> Активный партнёр</label>
-      <div><button disabled={busy}>Сохранить карточку</button> <button type="button" disabled={busy} onClick={()=>setEditing(false)}>Отмена</button></div>
-    </form> : partner && <><div className="panel-head"><h4>{partner.name}</h4><button onClick={()=>setEditing(true)}>Редактировать</button></div>
+      <label className="bg-checkbox"><input name="active" type="checkbox" defaultChecked={partner?.active ?? true}/> Активный партнёр</label>
+      <div className="actions"><button className="button primary" disabled={busy}>Сохранить карточку</button> <button className="button" type="button" disabled={busy} onClick={()=>setEditing(false)}>Отмена</button></div>
+    </form> : partner && <><div className="bg-detail-heading"><h4>{partner.name}</h4><button className="button compact" onClick={()=>setEditing(true)}>Редактировать</button></div>
       <p>{[partner.category,partner.contact].filter(Boolean).join(' · ')}</p>{partner.terms && <p>{partner.terms}</p>}
       <div className="crm-metrics-grid">{Object.entries({
         'Кампании':partner.campaigns,'Привлечённые гости':partner.guests,'Выручка после возвратов':money.format(partner.revenue),
@@ -60,7 +62,7 @@ export function PartnershipTab(){
         'ROI по выручке':partner.roi===null?'—':percent.format(partner.roi)+' %'
       }).map(([label,value])=><div className="crm-metric-cell" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
       <p className="muted">За всё время. CAC — затраты на одного гостя, зарегистрированного по ссылке партнёра. ROI — выручка этих гостей за вычетом затрат на партнёрство, делённая на затраты.</p></>}
-    </>}</section>
+    </>}</div></section>
     {partner && !editing && <MarketingCampaigns key={partner.id} partnerId={partner.id} active={partner.active} onChange={()=>refresh(v=>v+1)}/>}
   </div>;
 }

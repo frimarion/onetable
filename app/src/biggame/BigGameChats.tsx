@@ -37,19 +37,20 @@ export function BigGameChats() {
       setError(''); refresh(n => n + 1); return true;
     } catch (e) { setError(String(e)); return false; } finally { setBusy(false); }
   }
-  return <section><h2>Чаты</h2>{error && <p role="alert">{error}</p>}
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap:16}}>
-      <section><select aria-label="Канал" value={filter} onChange={e=>{setFilter(e.target.value);select(null);setThread(null);}}>
-        <option value="">Все каналы</option>{Object.entries(channels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
-        {rows.filter(r=>!filter || filter===r.channel).map(r=><p key={r.player_id+r.channel}><button disabled={busy} onClick={()=>{setThread(null);select(r);}}>{r.nickname} · {channels[r.channel]} · {r.dialog_status}</button></p>)}
-        {!rows.some(r=>!filter || filter===r.channel) && <p>Диалогов пока нет</p>}</section>
-      {chat && thread && <><section><h3>Переписка</h3>{thread.messages.map(m=><p key={m.id}><strong>{m.author}</strong><br/>{m.body}{m.delivery_state && <small> · {deliveryLabels[m.delivery_state]}</small>}</p>)}
-      {(chat.channel==='app_concierge' || chat.channel==='telegram') && <form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await save('reply',String(new FormData(f).get('value')))) f.reset();}}>
-      <textarea name="value" aria-label="Ответ гостю" required maxLength={2000}/><button disabled={busy}>Ответить</button></form>}</section>
-      <aside><h3>{thread.guest.nickname}</h3><p>{thread.guest.membership_id} · {thread.guest.season_pts} баллов</p>
+  return <section className="crm-stack">{error && <p className="alert" role="alert">{error}</p>}
+    <div className={chat ? 'bg-chats has-thread' : 'bg-chats'}>
+      <section className="panel crm-panel"><div className="panel-head crm-filters"><h2>Диалоги</h2><select aria-label="Канал" value={filter} onChange={e=>{setFilter(e.target.value);select(null);setThread(null);}}>
+        <option value="">Все каналы</option>{Object.entries(channels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div><div className="crm-panel-body">
+        {rows.filter(r=>!filter || filter===r.channel).map(r=><p key={r.player_id+r.channel}><button className="bg-dialog" aria-pressed={r.channel===chat?.channel && r.player_id===chat.player_id} disabled={busy} onClick={()=>{setThread(null);select(r);}}><strong>{r.nickname}</strong><small>{channels[r.channel]} · {r.dialog_status}</small></button></p>)}
+        {!rows.some(r=>!filter || filter===r.channel) && <p className="empty">Диалогов пока нет</p>}</div></section>
+      {chat && !thread && !error && <p role="status">Загружаем переписку…</p>}
+      {chat && thread && <><section className="panel crm-panel"><div className="panel-head"><h3>Переписка</h3></div><div className="crm-panel-body">{thread.messages.map(m=><p key={m.id}><strong>{m.author}</strong><br/>{m.body}{m.delivery_state && <small> · {deliveryLabels[m.delivery_state]}</small>}</p>)}
+      {(chat.channel==='app_concierge' || chat.channel==='telegram') && <form className="admin-form" onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await save('reply',String(new FormData(f).get('value')))) f.reset();}}>
+      <textarea placeholder="Ответ гостю" name="value" aria-label="Ответ гостю" required maxLength={2000}/><button className="button primary" disabled={busy}>Ответить</button></form>}</div></section>
+      <aside className="panel crm-panel"><div className="panel-head"><h3>{thread.guest.nickname}</h3></div><div className="crm-panel-body"><p>{thread.guest.membership_id} · {thread.guest.season_pts} баллов</p>
       <p>Ответственный · {rows.find(r=>r.player_id===chat.player_id && r.channel===chat.channel)?.assignee}</p>
-      {(['assignee','status','note'] as const).map(action=><form key={action} onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await save(action,String(new FormData(f).get('value')))) f.reset();}}>
-      {action==='status'?<select aria-label="Статус" name="value">{['Новый','В работе','Закрыт'].map(s=><option key={s}>{s}</option>)}</select>:<input required name="value" aria-label={action==='note'?'Внутренняя заметка':'Ответственный'}/>}
-      <button disabled={busy}>{action==='note'?'Добавить заметку':action==='status'?'Изменить статус':'Назначить'}</button></form>)}
-      {thread.notes.map(n=><p key={n.id}>{n.body}</p>)}</aside></>}</div></section>;
+      {(['assignee','status','note'] as const).map(action=><form className="admin-form" key={action} onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await save(action,String(new FormData(f).get('value')))) f.reset();}}>
+      {action==='status'?<select aria-label="Статус" name="value">{['Новый','В работе','Закрыт'].map(s=><option key={s}>{s}</option>)}</select>:<input placeholder={action==='note'?'Внутренняя заметка':'Ответственный'} required name="value" aria-label={action==='note'?'Внутренняя заметка':'Ответственный'}/>}
+      <button className="button" disabled={busy}>{action==='note'?'Добавить заметку':action==='status'?'Изменить статус':'Назначить'}</button></form>)}
+      {thread.notes.map(n=><p key={n.id}>{n.body}</p>)}</div></aside></>}</div></section>;
 }

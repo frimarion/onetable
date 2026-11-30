@@ -8,6 +8,15 @@ const labels = {
   zones:'Заявки на зоны',orders:'Заказы к столу',calls:'Вызовы официанта',
   feedback:'Оставленные отзывы',incoming:'Входящие сообщения',referrals:'Новые рефералы',
 };
+const groups = [
+  { title: 'Гости и визиты', keys: ['registrations', 'visitors', 'visits', 'first_visits', 'repeat_visits', 'returning_guests'] },
+  { title: 'Турниры', keys: ['bookings', 'queued', 'cancellations'] },
+  { title: 'Сервис в зале', keys: ['zones', 'orders', 'calls'] },
+  { title: 'Обратная связь и приглашения', keys: ['feedback', 'incoming', 'referrals'] },
+] as const;
+const dateLabel = (day: string) => new Date(day + 'T12:00:00Z').toLocaleDateString('ru-RU', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
 type Report = {
   from:string; to:string; metrics:Record<keyof typeof labels,number>;
   sources:{source:string;first_visits:number;repeat_visits:number}[];
@@ -34,24 +43,30 @@ export function MarketingOverview() {
     return ()=>controller.abort();
   },[period,from,to,invalid]);
   return <section className="panel crm-panel">
-    <div className="panel-head"><h3>Показатели за период</h3>
+    <div className="panel-head crm-filters"><h3>Показатели за период</h3>
       <select aria-label="Период отчёта" value={period} onChange={e=>setPeriod(e.target.value)}>
         <option value="today">Сегодня</option><option value="yesterday">Вчера</option>
         <option value="week">Последние 7 дней</option><option value="month">Последние 30 дней</option>
         <option value="custom">Свой период</option>
       </select></div>
-    {custom && <div><label>С <input type="date" value={from} max={to || undefined} onChange={e=>setFrom(e.target.value)}/></label>
+    <div className="crm-panel-body">
+    {custom && <div className="bg-date-fields admin-form"><label>С <input type="date" value={from} max={to || undefined} onChange={e=>setFrom(e.target.value)}/></label>
       <label> По <input type="date" value={to} min={from || undefined} onChange={e=>setTo(e.target.value)}/></label></div>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="alert" role="alert">{error}</p>}
     {invalid && <p>Выберите начало и конец периода.</p>}
     {!invalid && !report && !error && <p role="status">Загрузка показателей…</p>}
-    {report && <><p className="muted">{report.from} — {report.to} · МСК</p>
-      <div className="crm-metrics-grid">{(Object.keys(labels) as (keyof typeof labels)[]).map(key=>
-        <div className="crm-metric-cell" key={key}><span>{labels[key]}</span><strong>{report.metrics[key].toLocaleString('ru-RU')}</strong></div>)}</div>
+    {report && <><p className="muted">{dateLabel(report.from)}{report.to !== report.from && ' — ' + dateLabel(report.to)} · МСК</p>
+      <div className="bg-report-groups">{groups.map(group =>
+        <section key={group.title}><h4>{group.title}</h4><dl>
+          {group.keys.map(key => <div key={key}><dt>{labels[key]}</dt>
+            <dd>{report.metrics[key].toLocaleString('ru-RU')}</dd></div>)}
+        </dl></section>
+      )}</div>
       <h3>Источники визитов</h3>
-      {report.sources.length ? <table><thead><tr><th>Источник</th><th>Первые визиты</th><th>Повторные визиты</th></tr></thead>
-        <tbody>{report.sources.map(row=><tr key={row.source}><th scope="row">{row.source}</th><td>{row.first_visits}</td><td>{row.repeat_visits}</td></tr>)}</tbody></table>
+      {report.sources.length ? <div className="bg-table"><table><thead><tr><th>Источник</th><th>Первые визиты</th><th>Повторные визиты</th></tr></thead>
+        <tbody>{report.sources.map(row=><tr key={row.source}><th scope="row">{row.source}</th><td>{row.first_visits}</td><td>{row.repeat_visits}</td></tr>)}</tbody></table></div>
         : <p className="muted">За период нет визитов.</p>}
     </>}
+    </div>
   </section>;
 }

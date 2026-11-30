@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import './biggame.css';
 import { Check, QrCode, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import type { Club } from '../../shared/model';
 import { request } from '../api';
@@ -283,7 +284,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
   }
 
   return (
-    <div className="crm-stack">
+    <div className="biggame-hub crm-stack">
       <Heading
         title="Экосистема BIG GAME"
         subtitle={`${club.name} · Мобильное приложение резидента, ресепшен и закрытые клубные модули`}
@@ -306,8 +307,6 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
 
       {overview && (
         <div className="tabs" aria-label="Разделы экосистемы BIG GAME">
-          {overview?.actor.permissions.includes('partners') && <button type="button" aria-pressed={tab==='partners'} onClick={()=>setTab('partners')}>Партнёрства</button>}
-          {overview?.actor.permissions.includes('chats') && <button type="button" aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>Чаты</button>}
           <button type="button" aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>
             Сводка и мост
           </button>
@@ -330,6 +329,8 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
               {canFinance ? 'Бар, удержание и Excel' : 'Удержание и Excel'}
             </button>
           )}
+          {overview?.actor.permissions.includes('partners') && <button type="button" aria-pressed={tab==='partners'} onClick={()=>setTab('partners')}>Партнёрства</button>}
+          {overview?.actor.permissions.includes('chats') && <button type="button" aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>Чаты</button>}
           {canFeedback && (
             <button type="button" aria-pressed={tab === 'feedback'} onClick={() => setTab('feedback')}>
               Отзывы
@@ -364,7 +365,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
             <span className="crm-consent-pill ok">МСК {overview.todayMsk}</span>
           </div>
 
-          {overview.actor.permissions.includes('marketing') && <><MarketingOverview /><MarketingCampaigns /></>}
+
           <section className="panel crm-metrics-grid"  aria-label="Показатели приложения BIG GAME">
             <div className="crm-metric-cell">
               <span>Гостей в приложении</span>
@@ -407,6 +408,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
               <small className="muted">активных партнёров · подтв. друзей</small>
             </div>
           </section>
+          {overview.actor.permissions.includes('marketing') && <><MarketingOverview /><MarketingCampaigns /></>}
         </div>
       )}
 
@@ -421,7 +423,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
                 </p>
               </div>
             </div>
-            <form className="crm-panel-body admin-form" onSubmit={event => void handleLookup(event)}>
+            <form className="crm-panel-body admin-form bg-reception" onSubmit={event => void handleLookup(event)}>
               <div className="crm-toolbar">
                 <label className="search">
                   <QrCode size={17} />
@@ -429,7 +431,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
                     type="search"
                     value={lookupQuery}
                     onChange={event => setLookupQuery(event.target.value)}
-                    placeholder="QR-токен bg1..., +7 926..., @username, никнейм или BG-0042"
+                    placeholder="QR-код, телефон, никнейм или ID"
                     aria-label="Поиск гостя на ресепшене"
                     autoFocus
                   />

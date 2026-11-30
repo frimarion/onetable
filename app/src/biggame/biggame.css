@@ -1,0 +1,58 @@
+.biggame-hub {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  min-width: 0;
+  container-type: inline-size;
+}
+.biggame-hub .tabs { margin-bottom: 0; flex-wrap: wrap; gap: 0 18px; }
+.biggame-hub :is(.crm-stack, .crm-panel, .crm-panel-body, .crm-two-col > *) { min-width: 0; }
+.biggame-hub .crm-panel-body { padding: clamp(14px, 2cqw, 24px); gap: 16px; }
+.biggame-hub .panel-head { padding-inline: clamp(14px, 2cqw, 24px); }
+.biggame-hub .crm-bar-row + .crm-bar-row { border-top: 1px solid var(--line); padding-top: 14px; }
+.biggame-hub .crm-bar-head { flex-wrap: wrap; }
+.biggame-hub .crm-metric-cell { align-content: start; overflow-wrap: anywhere; }
+.biggame-hub .crm-metric-cell strong, .biggame-hub dd, .biggame-hub td { font-variant-numeric: tabular-nums; }
+.biggame-hub :is(.crm-panel-body, .panel-head) { overflow-wrap: anywhere; }
+.bg-report-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px 32px; }
+.bg-report-groups h4 { margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.bg-report-groups dl { margin: 4px 0 0; }
+.bg-report-groups dl > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 5px; }
+.bg-report-groups dt, .bg-dialog small { color: var(--muted); }
+.bg-report-groups dd { margin: 0; font-weight: 600; }
+.bg-date-fields, .bg-partner-form { grid-template-columns: repeat(2,minmax(0,1fr)); max-width: 760px; }
+.bg-partner-form .actions { grid-column: 1 / -1; }
+.bg-partner-form label.bg-checkbox { display: flex; align-items: center; align-self: end; min-height: 38px; gap: 8px; }
+.bg-partner-select, .bg-campaign-details { width: min(100%, 540px); }
+.bg-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bg-campaign-form { grid-template-columns: minmax(12rem, 1.4fr) minmax(10rem, 1fr) auto; align-items: end; max-width: 960px; }
+.bg-table, .biggame-hub .crm-mini-table { overflow-x: auto; }
+.bg-table table { width: 100%; border-collapse: collapse; }
+.bg-table :is(th,td) { text-align: end; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+.bg-table :first-child:is(th,td) { text-align: start; }
+.bg-table thead { color: var(--muted); }
+.bg-link { background: transparent; color: var(--accent); border: 0; padding: 4px 0; text-align: start; }
+.bg-link:is(:hover,[aria-pressed=true]) { text-decoration: underline; }
+.bg-reception { width: min(100%, 920px); }
+.bg-reception .crm-toolbar { grid-template-columns: minmax(0,1fr) auto; }
+.biggame-hub .bg-reception .search { display: flex; min-width: 0; border-color: var(--input-border); }
+.biggame-hub .bg-reception .search input { border: 0; background: transparent; padding-inline: 0; }
+.bg-reception .search svg { flex: none; }
+.bg-chats { display: grid; gap: 14px; align-items: start; }
+.bg-chats.has-thread { grid-template-columns: minmax(180px,1fr) minmax(280px,2fr) minmax(200px,1fr); }
+.bg-dialog { display: grid; gap: 4px; width: 100%; padding: 10px; text-align: start; color: var(--text); background: var(--ground); border: 1px solid var(--line); border-radius: 8px; }
+.bg-dialog:is(:hover,[aria-pressed=true]) { background: var(--table-selected); border-color: var(--table-selected-border); }
+@container (max-width: 850px) {
+  .bg-chats.has-thread { grid-template-columns: 1fr; }
+  .biggame-hub .crm-two-col { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 620px) {
+  .biggame-hub .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .bg-campaign-form, .bg-report-groups, .bg-partner-form { grid-template-columns: minmax(0,1fr); }
+  .bg-reception .crm-toolbar { grid-template-columns: 1fr; }
+  .bg-reception .button { justify-self: start; }
+  .biggame-hub .crm-metrics-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .biggame-hub .crm-metric-cell { padding: 12px; border: 0 !important; box-shadow: inset 0 -1px var(--line); }
+  .biggame-hub .crm-mini-row, .biggame-hub .crm-mini-head { min-width: 460px; }
+  .biggame-hub .crm-bot-banner { align-items: start; flex-wrap: wrap; }
+}
