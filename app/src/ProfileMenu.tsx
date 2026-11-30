@@ -181,6 +181,40 @@ export function TelegramWidget({
   return <div className="tg-widget-slot" ref={containerRef} />;
 }
 
+type TelegramLoginAuthResult = {
+  id_token?: string;
+  error?: string;
+};
+
+type TelegramLoginSdk = {
+  auth?: (
+    options: { client_id: string; scope?: string },
+    callback: (result: TelegramLoginAuthResult | null | undefined) => void,
+  ) => void;
+};
+
+/** Открывает попап официального Telegram OIDC JS SDK в браузере и возвращает id_token (null при отмене). */
+export function requestTelegramOidcToken(clientId: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const tgLogin = (window as unknown as { Telegram?: { Login?: TelegramLoginSdk } }).Telegram?.Login;
+    if (!tgLogin || typeof tgLogin.auth !== 'function') {
+      reject(new Error('Библиотека Telegram ещё загружается или недоступна в вашей сети. Попробуйте через пару секунд.'));
+      return;
+    }
+    tgLogin.auth({ client_id: clientId, scope: 'openid profile' }, result => {
+      if (!result || result.error || !result.id_token) {
+        if (result?.error === 'cancelled') {
+          resolve(null);
+          return;
+        }
+        reject(new Error('Не удалось войти через Telegram. Попробуйте ещё раз.'));
+        return;
+      }
+      resolve(result.id_token);
+    });
+  });
+}
+
 function AvatarBadge({
   avatarUrl,
   initial,
@@ -363,6 +397,26 @@ export function ProfileSettingsDialog({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'link', auth: tgUser }),
+      });
+      onIdentitiesChange(res.identities);
+      setOauthMsg({ kind: 'ok', text: 'Telegram успешно привязан' });
+    } catch (err) {
+      setOauthMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Не удалось привязать Telegram' });
+    } finally {
+      setOauthBusy(null);
+    }
+  }
+
+  async function handleTelegramOidcLink(clientId: string) {
+    setOauthBusy('telegram');
+    setOauthMsg(null);
+    try {
+      const idToken = await requestTelegramOidcToken(clientId);
+      if (!idToken) return;
+      const res = await request<{ identities: LinkedIdentity[] }>('/api/auth/oauth/telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'link', idToken }),
       });
       onIdentitiesChange(res.identities);
       setOauthMsg({ kind: 'ok', text: 'Telegram успешно привязан' });
@@ -697,6 +751,15 @@ export function ProfileSettingsDialog({
                             <span className="state">{providersError ? 'Статус недоступен' : 'Проверяем…'}</span>
                           ) : !enabled ? (
                             <span className="state" title={`Добавьте на сервере: ${provider.envHint}`}>Не настроен</span>
+                          ) : provider.id === 'telegram' && providers?.telegram.mode === 'oidc' && providers?.telegram.clientId ? (
+                            <button
+                              type="button"
+                              className="button compact"
+                              disabled={isBusy}
+                              onClick={() => void handleTelegramOidcLink(providers.telegram.clientId!)}
+                            >
+                              {isBusy ? '…' : 'Привязать'}
+                            </button>
                           ) : provider.id === 'telegram' && providers?.telegram.mode !== 'oidc' && providers?.telegram.botUsername ? (
                             <TelegramWidget
                               botUsername={providers.telegram.botUsername}

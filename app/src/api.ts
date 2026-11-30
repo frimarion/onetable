@@ -18,7 +18,7 @@ export type LinkedIdentity = {
 export type TelegramAuthMode = 'oidc' | 'widget' | 'none';
 
 export type OAuthProvidersStatus = {
-  telegram: { enabled: boolean; mode?: TelegramAuthMode; botUsername: string };
+  telegram: { enabled: boolean; mode?: TelegramAuthMode; botUsername: string; clientId?: string };
   vk: { enabled: boolean };
   yandex: { enabled: boolean };
 };

@@ -13,14 +13,27 @@ export type VerifiedIdentity = {
 };
 
 export type OAuthProvidersStatus = {
-  telegram: { enabled: boolean; mode: TelegramAuthMode; botUsername: string };
+  telegram: { enabled: boolean; mode: TelegramAuthMode; botUsername: string; clientId: string };
   vk: { enabled: boolean };
   yandex: { enabled: boolean };
 };
 
 export const OAUTH_STATE_COOKIE = 'onetable_oauth_state';
 const STATE_TTL_MS = 10 * 60 * 1000;
-const JWKS_TTL_MS = 60 * 60 * 1000;
+const JWKS_TTL_MS = 6 * 60 * 60 * 1000;
+
+// Актуальный официальный публичный ключ Telegram OIDC (oidc-1) — fallback для РФ-VPS при недоступности oauth.telegram.org
+export const TELEGRAM_FALLBACK_JWKS: TelegramJwk[] = [
+  {
+    alg: 'RS256',
+    e: 'AQAB',
+    ext: true,
+    key_ops: ['verify'],
+    kty: 'RSA',
+    n: '5RneLtsKvVcxdv6gu6gxEQu30Cru5NiMQnY6SNr9ZyZFZ4ya-pfHNuaZXJ6QPG0JSFwoxeOkEO2-eZN_REVPm448PvjjsR1eQdZ5QpEkNxnItFcmxkHH91v5cgf52_EI9BGO-MT6f1vaBSg3uWHFlDxI7J2AYxNvd1_Nf3TkgrrR7gyJFTmEIai5RefGnA0KGNYDlRIGUzrz2F05n6gTaHFT_iHL5UHatTZA4GCiUSjIOuwqu5pE5uZge20TFv3cxXMQaFw_xv1pgQt_Rq8eoCN7TS0RQ0zjWKiad-W286BcFectXsUm03p5Nq_kY4mf_7rqwX_B8yy_bBreyKn7RQ',
+    kid: 'oidc-1',
+  },
+];
 
 type PendingOAuth = {
   provider: OAuthProvider;
@@ -54,10 +67,9 @@ function prunePending(now: number) {
 
 export function oauthProviderStatus(): OAuthProvidersStatus {
   const tgClientId = String(process.env.TELEGRAM_CLIENT_ID || '').trim();
-  const tgClientSecret = String(process.env.TELEGRAM_CLIENT_SECRET || '').trim();
   const tgUsername = String(process.env.TELEGRAM_BOT_USERNAME || '').trim().replace(/^@/, '');
   const tgToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
-  const tgMode: TelegramAuthMode = tgClientId && tgClientSecret
+  const tgMode: TelegramAuthMode = tgClientId
     ? 'oidc'
     : (tgUsername && tgToken ? 'widget' : 'none');
 
@@ -65,7 +77,7 @@ export function oauthProviderStatus(): OAuthProvidersStatus {
   const yaClientId = String(process.env.YANDEX_CLIENT_ID || '').trim();
   const yaSecret = String(process.env.YANDEX_CLIENT_SECRET || '').trim();
   return {
-    telegram: { enabled: tgMode !== 'none', mode: tgMode, botUsername: tgUsername },
+    telegram: { enabled: tgMode !== 'none', mode: tgMode, botUsername: tgUsername, clientId: tgClientId },
     vk: { enabled: Boolean(vkClientId) },
     yandex: { enabled: Boolean(yaClientId && yaSecret) },
   };
@@ -147,13 +159,48 @@ async function fetchTelegramJwks(force = false): Promise<TelegramJwk[]> {
   if (!force && tgJwksCache && now - tgJwksCache.fetchedAt < JWKS_TTL_MS) {
     return tgJwksCache.keys;
   }
-  const resp = await fetchTelegram('https://oauth.telegram.org/.well-known/jwks.json');
-  const body = (await resp.json().catch(() => ({}))) as { keys?: TelegramJwk[] };
-  if (!resp.ok || !Array.isArray(body.keys) || !body.keys.length) {
-    throw new DomainError('Не удалось получить ключи проверки Telegram', 502);
+  try {
+    const resp = await fetch('https://oauth.telegram.org/.well-known/jwks.json', {
+      redirect: 'error',
+      signal: AbortSignal.timeout(2500),
+    });
+    if (resp.ok) {
+      const body = (await resp.json().catch(() => ({}))) as { keys?: TelegramJwk[] };
+      if (Array.isArray(body.keys) && body.keys.length > 0) {
+        tgJwksCache = { keys: body.keys, fetchedAt: now };
+        return body.keys;
+      }
+    }
+  } catch {
+    // На РФ-VPS oauth.telegram.org может быть недоступен — используем официальный кэшированный ключ
   }
-  tgJwksCache = { keys: body.keys, fetchedAt: now };
-  return body.keys;
+  const fallbackKeys = tgJwksCache?.keys?.length ? tgJwksCache.keys : TELEGRAM_FALLBACK_JWKS;
+  tgJwksCache = { keys: fallbackKeys, fetchedAt: now };
+  return fallbackKeys;
+}
+
+export async function verifyTelegramOidcIdToken(
+  idToken: string,
+  expectedClientId = String(process.env.TELEGRAM_CLIENT_ID || '').trim(),
+): Promise<VerifiedIdentity> {
+  if (!expectedClientId) {
+    throw new DomainError('Вход через Telegram (OIDC) не настроен на сервере', 503);
+  }
+  const cleanToken = String(idToken || '').trim();
+  if (!cleanToken) {
+    throw new DomainError('Отсутствует токен авторизации Telegram', 400);
+  }
+  const keys = await fetchTelegramJwks(false);
+  try {
+    return verifyTelegramIdToken(cleanToken, expectedClientId, keys);
+  } catch (err) {
+    // Повторная попытка со свежим JWKS на случай ротации ключей (если oauth.telegram.org доступен)
+    const freshKeys = await fetchTelegramJwks(true);
+    if (freshKeys !== keys) {
+      return verifyTelegramIdToken(cleanToken, expectedClientId, freshKeys);
+    }
+    throw err;
+  }
 }
 
 export function verifyTelegramIdToken(
