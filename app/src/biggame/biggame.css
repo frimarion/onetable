@@ -113,3 +113,17 @@
   .biggame-hub .crm-mini-row, .biggame-hub .crm-mini-head { min-width: 460px; }
   .biggame-hub .crm-bot-banner { align-items: start; flex-wrap: wrap; }
 }
+
+.bg-dialog[data-unread=true] { background:var(--accent-soft); border-color:var(--selected-border); }
+.bg-dialog[data-unread=true] strong, .bg-unread-count { color:var(--accent); }
+.bg-unread-count, .bg-dialog time, .bg-chat-message time { font-size:12px; }
+.bg-dialog time, .bg-chat-message time { color:var(--muted); font-variant-numeric:tabular-nums; }
+.bg-chat-message { display:grid; gap:5px; }
+.bg-chat-message + .bg-chat-message { border-top:1px solid var(--line); padding-top:12px; }
+.bg-chat-message header { display:flex; align-items:baseline; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; }
+.bg-chat-message p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.bg-chat-profile summary { cursor:pointer; color:var(--accent); font-weight:550; }
+.bg-chat-profile dl { display:grid; gap:8px; margin:12px 0 0; }
+.bg-chat-profile dl div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
+.bg-chat-profile dt { color:var(--muted); }
+.bg-chat-profile dd { margin:0; }
