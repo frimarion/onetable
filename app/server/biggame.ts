@@ -4,6 +4,12 @@ import type { PGlite } from '@electric-sql/pglite';
 import type { PipelineStage } from '../shared/crm.ts';
 import { BIGGAME_CLUB_ID } from '../shared/workspace.ts';
 import type { AuthContext } from './auth.ts';
+import {
+  buildBigGameGuestsWorkbookBuffer,
+  buildBigGameRetentionWorkbookBuffer,
+  type GuestsExcelDataset,
+  type RetentionExcelDataset,
+} from './biggameWorkbook.ts';
 import type { PgAdapter } from './pgAdapter.ts';
 import { DomainError, field } from './validation.ts';
 
@@ -16,7 +22,7 @@ const VALID_STAGES = new Set<PipelineStage>([
   'lost',
 ]);
 
-const ALLOWED_CRM_SUBPATHS = new Set([
+const ALLOWED_CRM_EXACT_SUBPATHS = new Set([
   'overview',
   'reception/lookup',
   'reception/verify-qr',
@@ -24,7 +30,21 @@ const ALLOWED_CRM_SUBPATHS = new Set([
   'analytics/retention',
   'analytics/finance',
   'sync/guests',
+  'chats',
+  'chats/thread',
+  'hall/queue',
+  'purchases',
+  'feedback',
+  'reports/guests',
+  'reports/retention',
 ]);
+
+function isAllowedCrmSubpath(subPath: string): boolean {
+  if (ALLOWED_CRM_EXACT_SUBPATHS.has(subPath)) return true;
+  if (/^hall\/zones\/[1-9]\d{0,11}\/status$/.test(subPath)) return true;
+  if (/^hall\/orders\/[1-9]\d{0,11}\/status$/.test(subPath)) return true;
+  return false;
+}
 
 export type BigGameSyncGuestInput = {
   biggamePlayerId?: unknown;
@@ -355,6 +375,17 @@ async function callBigGameBackend(
   return { status: response.status, data: parsed };
 }
 
+export type BigGameOfficeResponse = {
+  status: number;
+  data?: unknown;
+  notifyOffice?: boolean;
+  binary?: {
+    buffer: Buffer;
+    filename: string;
+    contentType: string;
+  };
+};
+
 /**
  * Обрабатывает защищённые запросы кабинета OneTable (/api/biggame/*) строго для сотрудников клуба biggame.
  */
@@ -364,7 +395,7 @@ export async function handleBigGameOfficeRequest(
   method: string,
   url: URL,
   body?: Record<string, unknown>,
-): Promise<{ status: number; data: unknown; notifyOffice?: boolean }> {
+): Promise<BigGameOfficeResponse> {
   requireBigGameClub(ctx);
 
   const subPath = url.pathname.replace(/^\/api\/biggame\/?/, '').replace(/\/+$/, '');
@@ -389,7 +420,39 @@ export async function handleBigGameOfficeRequest(
     };
   }
 
-  if (!ALLOWED_CRM_SUBPATHS.has(subPath)) {
+  // Генерация Excel (.xlsx) базы гостей (п. 44 ТЗ)
+  if (method === 'GET' && subPath === 'reports/guests.xlsx') {
+    const res = await callBigGameBackend(ctx, 'GET', 'reports/guests', url.search);
+    if (res.status !== 200) return { status: res.status, data: res.data };
+    const buffer = await buildBigGameGuestsWorkbookBuffer(res.data as unknown as GuestsExcelDataset);
+    const dateTag = new Date().toISOString().slice(0, 10);
+    return {
+      status: 200,
+      binary: {
+        buffer,
+        filename: `BIGGAME_Гости_${dateTag}.xlsx`,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    };
+  }
+
+  // Генерация Excel (.xlsx) аналитики удержания 7/14/30 дней и выручки (пп. 55, 56 ТЗ)
+  if (method === 'GET' && subPath === 'reports/retention.xlsx') {
+    const res = await callBigGameBackend(ctx, 'GET', 'reports/retention', url.search);
+    if (res.status !== 200) return { status: res.status, data: res.data };
+    const ds = res.data as unknown as RetentionExcelDataset;
+    const buffer = await buildBigGameRetentionWorkbookBuffer(ds);
+    return {
+      status: 200,
+      binary: {
+        buffer,
+        filename: `BIGGAME_Удержание_${ds.fromMsk || 'период'}_${ds.toMsk || ''}.xlsx`,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    };
+  }
+
+  if (!isAllowedCrmSubpath(subPath)) {
     throw new DomainError('Маршрут модуля BIG GAME не найден', 404);
   }
 

@@ -3,6 +3,10 @@ import { Check, QrCode, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import type { Club } from '../../shared/model';
 import { request } from '../api';
 import { Heading, Person, format, money } from '../widgets';
+import { BigGameFeedbackTab } from './BigGameFeedbackTab';
+import { BigGameFinanceReportsTab } from './BigGameFinanceReportsTab';
+import { BigGameChats } from './BigGameChats';
+import { BigGameHallTab } from './BigGameHallTab';
 
 type StaffActor = {
   id: string;
@@ -110,7 +114,7 @@ type ReceptionGuestCard = {
   zoneBookings: ReceptionZoneBooking[];
 };
 
-type HubTab = 'overview' | 'reception' | 'audit';
+type HubTab = 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'feedback' | 'audit';
 
 const dateTimeFmt = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit',
@@ -191,6 +195,13 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
     overview?.actor.permissions.includes('reception') || overview?.actor.permissions.includes('guests'),
   );
   const canCheckin = Boolean(overview?.actor.permissions.includes('reception'));
+  const canHall = Boolean(overview?.actor.permissions.includes('hall_service'));
+  const canReports = Boolean(
+    overview?.actor.permissions.includes('analytics') || overview?.actor.permissions.includes('finance'),
+  );
+  const canFinance = Boolean(overview?.actor.permissions.includes('finance'));
+  const canGuestsExport = Boolean(overview?.actor.permissions.includes('guests'));
+  const canFeedback = Boolean(overview?.actor.permissions.includes('feedback'));
   const canAudit = Boolean(overview?.actor.permissions.includes('audit'));
 
   async function handleSyncGuests() {
@@ -292,6 +303,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
 
       {overview && (
         <div className="tabs" aria-label="Разделы экосистемы BIG GAME">
+          {overview?.actor.permissions.includes('chats') && <button type="button" aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>Чаты</button>}
           <button type="button" aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>
             Сводка и мост
           </button>
@@ -299,6 +311,25 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
             <button type="button" aria-pressed={tab === 'reception'} onClick={() => setTab('reception')}>
               Ресепшен и QR
               {overview.metrics.activeBookings > 0 && <span>{overview.metrics.activeBookings}</span>}
+            </button>
+          )}
+          {canHall && (
+            <button type="button" aria-pressed={tab === 'hall'} onClick={() => setTab('hall')}>
+              Зал и Lounge
+              {overview.metrics.pendingZoneBookings + overview.metrics.pendingTableOrders > 0 && (
+                <span>{overview.metrics.pendingZoneBookings + overview.metrics.pendingTableOrders}</span>
+              )}
+            </button>
+          )}
+          {canReports && (
+            <button type="button" aria-pressed={tab === 'reports'} onClick={() => setTab('reports')}>
+              {canFinance ? 'Бар, удержание и Excel' : 'Удержание и Excel'}
+            </button>
+          )}
+          {canFeedback && (
+            <button type="button" aria-pressed={tab === 'feedback'} onClick={() => setTab('feedback')}>
+              Отзывы
+              {overview.metrics.feedbacksCount > 0 && <span>{overview.metrics.feedbacksCount}</span>}
             </button>
           )}
           <button type="button" aria-pressed={tab === 'audit'} onClick={() => setTab('audit')}>
@@ -310,6 +341,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
 
       {loading && !overview && <p className="empty">Подключаемся к сервису приложения BIG GAME…</p>}
 
+      {overview?.actor.permissions.includes('chats') && tab === 'chats' && <BigGameChats />}
       {overview && tab === 'overview' && (
         <div className="crm-stack">
           <div className="panel crm-bot-banner">
@@ -506,6 +538,20 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
           ))}
         </div>
       )}
+
+      {overview && tab === 'hall' && canHall && (
+        <BigGameHallTab onChanged={() => void loadOverview()} />
+      )}
+
+      {overview && tab === 'reports' && canReports && (
+        <BigGameFinanceReportsTab
+          canFinance={canFinance}
+          canGuestsExport={canGuestsExport}
+          onChanged={() => void loadOverview()}
+        />
+      )}
+
+      {overview && tab === 'feedback' && canFeedback && <BigGameFeedbackTab />}
 
       {overview && tab === 'audit' && (
         <div className="crm-two-col">

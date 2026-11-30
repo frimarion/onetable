@@ -397,6 +397,14 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     const body = method === 'GET' || method === 'HEAD' ? undefined : await readJson(req);
     const proxied = await handleBigGameOfficeRequest(pg, ctx, method, url, body);
     if (proxied.notifyOffice) notifyOfficeUpdate(ctx.club.id);
+    if (proxied.binary) {
+      res.writeHead(proxied.status, {
+        'Content-Type': proxied.binary.contentType,
+        'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(proxied.binary.filename).replaceAll("'", '%27'),
+        'Cache-Control': 'no-store',
+      });
+      return res.end(proxied.binary.buffer);
+    }
     return sendJson(res, proxied.status, proxied.data);
   }
 
