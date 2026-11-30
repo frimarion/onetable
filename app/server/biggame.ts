@@ -30,6 +30,7 @@ const ALLOWED_CRM_EXACT_SUBPATHS = new Set([
   'partners',
   'partners/campaign-cost',
   'marketing/overview',
+  'marketing/community',
   'marketing/campaigns',
   'marketing/campaign-qr',
   'analytics/retention',

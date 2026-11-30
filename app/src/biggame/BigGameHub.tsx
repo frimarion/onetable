@@ -8,6 +8,7 @@ import { BigGameFeedbackTab } from './BigGameFeedbackTab';
 import { BigGameFinanceReportsTab } from './BigGameFinanceReportsTab';
 import { MarketingCampaigns } from './MarketingCampaigns';
 import { PartnershipTab } from './PartnershipTab';
+import { CommunitySettings } from './CommunitySettings';
 import { MarketingOverview } from './MarketingOverview';
 import { BigGameChats } from './BigGameChats';
 import { BigGameHallTab } from './BigGameHallTab';
@@ -408,7 +409,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
               <small className="muted">активных партнёров · подтв. друзей</small>
             </div>
           </section>
-          {overview.actor.permissions.includes('marketing') && <><MarketingOverview /><MarketingCampaigns /></>}
+          {overview.actor.permissions.includes('marketing') && <><MarketingOverview /><MarketingCampaigns /><CommunitySettings /></>}
         </div>
       )}
 
