@@ -29,7 +29,7 @@ type FeedbackItem = {
 };
 
 function scoreText(val: number | null): string {
-  return val !== null ? `${val} / 5` : '—';
+  return val !== null ? `${val.toLocaleString('ru-RU')} из 5` : '—';
 }
 
 export function BigGameFeedbackTab() {
@@ -121,7 +121,7 @@ export function BigGameFeedbackTab() {
                     nickname={fb.nickname}
                     detail={`${fb.eventTitle} · ${fb.visitDateMsk} МСК · Карта ${fb.membershipId.toUpperCase()}`}
                   />
-                  <span className="crm-consent-pill ok">Оценка {fb.overall} / 5</span>
+                  <span className="bg-review-score" aria-label={`Оценка: ${fb.overall} из 5`}>{fb.overall}<small> из 5</small></span>
                 </div>
                 <small className="muted">
                   Атмосфера: {fb.atmosphere}/5 · Персонал: {fb.staff}/5 · Организация: {fb.org}/5 · Комфорт: {fb.comfort}/5

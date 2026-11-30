@@ -161,7 +161,7 @@ export function BigGameHallTab({ onChanged }: { onChanged?: () => void }) {
                       nickname={item.nickname}
                       detail={`${item.serviceTitle} · ${item.dateTime} · гостей: ${item.guests}`}
                     />
-                    <span className={item.status === 'confirmed' ? 'crm-consent-pill ok' : 'count'}>
+                    <span className={item.status === 'confirmed' ? 'bg-status' : 'count'}>
                       {zoneStatusLabels[item.status] || item.status}
                     </span>
                   </div>
@@ -225,7 +225,7 @@ export function BigGameHallTab({ onChanged }: { onChanged?: () => void }) {
                         nickname={order.nickname}
                         detail={`${seatTag} · ${order.kind === 'call_waiter' ? 'Вызов официанта' : 'Заказ бара/кухни'}`}
                       />
-                      <span className={order.status === 'done' ? 'crm-consent-pill ok' : 'count'}>
+                      <span className={order.status === 'done' ? 'bg-status' : 'count'}>
                         {orderStatusLabels[order.status] || order.status}
                       </span>
                     </div>

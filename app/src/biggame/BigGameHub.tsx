@@ -306,9 +306,9 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
       {notice && <p className="alert" role="status">{notice}</p>}
 
       {overview && (
-        <div className="tabs" aria-label="Разделы экосистемы BIG GAME">
+        <div className="tabs bg-section-nav" aria-label="Разделы экосистемы BIG GAME">
           <button type="button" aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>
-            Сводка и мост
+            Сводка
           </button>
           {canReception && (
             <button type="button" aria-pressed={tab === 'reception'} onClick={() => setTab('reception')}>
@@ -326,7 +326,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
           )}
           {canReports && (
             <button type="button" aria-pressed={tab === 'reports'} onClick={() => setTab('reports')}>
-              {canFinance ? 'Бар, удержание и Excel' : 'Удержание и Excel'}
+              {canFinance ? 'Финансы и удержание' : 'Удержание'}
             </button>
           )}
           {overview?.actor.permissions.includes('partners') && <button type="button" aria-pressed={tab==='partners'} onClick={()=>setTab('partners')}>Партнёрства</button>}
@@ -362,7 +362,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
                 </small>
               </div>
             </div>
-            <span className="crm-consent-pill ok">МСК {overview.todayMsk}</span>
+            <span className="bg-status">МСК {overview.todayMsk}</span>
           </div>
 
 
@@ -467,7 +467,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
                   nickname={guest.nickname}
                   detail={`${guest.id} · Карта ${guest.membershipId.toUpperCase()} · Статус ${guest.statusId.toUpperCase()}`}
                 />
-                <span className={guest.visitedTodayMsk ? 'crm-consent-pill ok' : 'count'}>
+                <span className={guest.visitedTodayMsk ? 'bg-status' : 'count'}>
                   {guest.visitedTodayMsk ? `В клубе (${guest.todayMsk})` : `Визитов: ${guest.totalVisits}`}
                 </span>
               </div>

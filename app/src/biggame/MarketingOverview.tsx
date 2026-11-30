@@ -62,10 +62,10 @@ export function MarketingOverview() {
             <dd>{report.metrics[key].toLocaleString('ru-RU')}</dd></div>)}
         </dl></section>
       )}</div>
-      <h3>Источники визитов</h3>
+      <section className="bg-visit-sources"><h3>Источники визитов</h3>
       {report.sources.length ? <div className="bg-table"><table><thead><tr><th>Источник</th><th>Первые визиты</th><th>Повторные визиты</th></tr></thead>
         <tbody>{report.sources.map(row=><tr key={row.source}><th scope="row">{row.source}</th><td>{row.first_visits}</td><td>{row.repeat_visits}</td></tr>)}</tbody></table></div>
-        : <p className="muted">За период нет визитов.</p>}
+        : <p className="muted">За период нет визитов.</p>}</section>
     </>}
     </div>
   </section>;
