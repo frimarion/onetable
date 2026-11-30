@@ -10,6 +10,7 @@ import { CrmPipelineTab } from './CrmPipelineTab';
 import { CrmGuestsTab } from './CrmGuestsTab';
 import { CrmTasksTab } from './CrmTasksTab';
 import { CrmRetentionTab } from './CrmRetentionTab';
+import { BroadcastDesk } from '../biggame/BroadcastDesk';
 import { CrmBroadcastsTab } from './CrmBroadcastsTab';
 import { CrmGuestDrawer } from './CrmGuestDrawer';
 
@@ -118,7 +119,8 @@ export function CrmWorkspace({
           onStartBroadcast={startBroadcastForSegment}
         />
       )}
-      {tab === 'broadcasts' && (
+      {tab === 'broadcasts' && data.club.id === 'biggame' && <BroadcastDesk initialSegment={broadcastSegment}/>}
+      {tab === 'broadcasts' && data.club.id !== 'biggame' && (
         <CrmBroadcastsTab
           guests={guests}
           data={data}

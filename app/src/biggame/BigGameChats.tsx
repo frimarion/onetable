@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { request } from '../api';
 
 type Chat = { player_id: string; nickname: string; channel: string; dialog_status: string; assignee: string; body: string; created_at: string | number; unread_count: number; fullName: string };
-type Thread = { messages: { id: string; author: string; body: string; delivery_state: string | null; direction: string; created_at: string | number; unread: boolean }[]; notes: { id: string; body: string }[]; guest: { nickname: string; season_pts: number; membership_id: string; id: string; fullName: string; phone: string; telegram: string; instagram: string; games: number; visits: number } };
+type Thread = { messages: { id: string; author: string; body: string; has_image?: boolean; delivery_state: string | null; direction: string; created_at: string | number; unread: boolean }[]; notes: { id: string; body: string }[]; guest: { nickname: string; season_pts: number; membership_id: string; id: string; fullName: string; phone: string; telegram: string; instagram: string; games: number; visits: number } };
 const deliveryLabels: Record<string,string> = {
   pending:'Ожидает подтверждения', sent:'Принято Telegram', failed:'Ошибка отправки', unknown:'Доставка не подтверждена'
 };
@@ -15,6 +15,30 @@ function MessageTime({value}:{value:string|number}) {
   const date = new Date(Number(value));
   if (!Number.isFinite(date.getTime())) return null;
   return <time dateTime={date.toISOString()}>{clock.format(date)} МСК</time>;
+}
+
+function ChatImage({playerId, id}:{playerId:string; id:string}) {
+  const [image, setImage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  async function load() {
+    controller.current = new AbortController();
+    const {signal} = controller.current;
+    setLoading(true);
+    setError('');
+    try {
+      const file = await request<{type:string;data:string}>('/api/biggame/chats/image?' + new URLSearchParams({playerId,id}), {signal});
+      if (!['image/jpeg','image/png'].includes(file.type)) throw new Error('Формат изображения не поддерживается');
+      if (!signal.aborted) setImage('data:' + file.type + ';base64,' + file.data);
+    } catch (e) {
+      if (!signal.aborted) setError(e instanceof Error ? e.message : 'Ошибка загрузки');
+    } finally { if (!signal.aborted) setLoading(false); }
+  }
+  return <div>{image ? <img src={image} alt="Изображение от гостя" style={{maxWidth:'100%',height:'auto'}}/> :
+    <button type="button" className="button compact" disabled={loading} onClick={load}>{loading ? 'Загружаем…' : 'Открыть изображение'}</button>}
+    {error && <p role="alert">{error}</p>}</div>;
 }
 
 export function BigGameChats() {
@@ -101,7 +125,7 @@ export function BigGameChats() {
         <button type="button" className="button compact" onClick={openProfile}>Карточка резидента</button></div>
         <div className="crm-panel-body">{thread.messages.map(m=><article key={m.id} className="bg-chat-message">
           <header><strong>{m.direction==='in' ? thread.guest.nickname : m.author}</strong><MessageTime value={m.created_at}/></header>
-          <p>{m.body}</p>{m.delivery_state && <small className="muted">{deliveryLabels[m.delivery_state]}</small>}
+          <p>{m.body}</p>{m.has_image && <ChatImage playerId={thread.guest.id} id={String(m.id)}/>}{m.delivery_state && <small className="muted">{deliveryLabels[m.delivery_state]}</small>}
         </article>)}
       {(chat.channel==='app_concierge' || chat.channel==='telegram') && <form className="admin-form" onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await save('reply',String(new FormData(f).get('value')))) f.reset();}}>
       <textarea placeholder={`Ответ для ${thread.guest.nickname}`} name="value" aria-label={`Ответ для ${thread.guest.nickname}`} required maxLength={2000}/><button className="button primary" disabled={busy}>Ответить</button></form>}</div></section>

@@ -17,7 +17,9 @@ const groups = [
 const dateLabel = (day: string) => new Date(day + 'T12:00:00Z').toLocaleDateString('ru-RU', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 });
+const funnelLabels:Record<string,string>={opens:'Открытие ссылки',registered:'Регистрация',booked:'Запись на турнир',first:'Первый визит',second:'Второй визит',third:'Третий визит'};
 type Report = {
+  funnel?:{key:string;count:number;loss:number|null;conversion:number|null}[];
   from:string; to:string; metrics:Record<keyof typeof labels,number>;
   sources:{source:string;first_visits:number;repeat_visits:number}[];
 };
@@ -62,6 +64,11 @@ export function MarketingOverview() {
             <dd>{report.metrics[key].toLocaleString('ru-RU')}</dd></div>)}
         </dl></section>
       )}</div>
+      {report.funnel && <section className="bg-visit-sources"><h3>Воронка кампаний</h3>
+        <p className="muted">Открытия за выбранный период. Последующие шаги учитывают уникальных гостей по сегодняшний день.</p>
+        <div className="bg-table"><table><thead><tr><th>Шаг</th><th>Количество</th><th>От предыдущего</th><th>Потери</th></tr></thead>
+          <tbody>{report.funnel.map(s=><tr key={s.key}><th scope="row">{funnelLabels[s.key]}</th><td>{s.count}</td>
+          <td>{s.conversion===null?'—':s.conversion.toLocaleString('ru-RU')+'%'}</td><td>{s.loss??'—'}</td></tr>)}</tbody></table></div></section>}
       <section className="bg-visit-sources"><h3>Источники визитов</h3>
       {report.sources.length ? <div className="bg-table"><table><thead><tr><th>Источник</th><th>Первые визиты</th><th>Повторные визиты</th></tr></thead>
         <tbody>{report.sources.map(row=><tr key={row.source}><th scope="row">{row.source}</th><td>{row.first_visits}</td><td>{row.repeat_visits}</td></tr>)}</tbody></table></div>

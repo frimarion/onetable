@@ -38,6 +38,10 @@ const ALLOWED_CRM_EXACT_SUBPATHS = new Set([
   'sync/guests',
   'chats',
   'chats/thread',
+  'chats/image',
+  'content',
+  'referrals',
+  'broadcasts',
   'hall/queue',
   'purchases',
   'feedback',
@@ -362,7 +366,7 @@ async function callBigGameBackend(
       headers: buildStaffHeaders(ctx),
       ...(body !== undefined && method !== 'GET' && method !== 'HEAD' ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(crmPath === 'chats/image' ? 20_000 : 8_000),
     });
   } catch {
     throw new DomainError(

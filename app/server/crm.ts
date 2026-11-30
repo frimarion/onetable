@@ -346,6 +346,7 @@ export async function crmOperation(
   }
 
   if (action.type === 'sendBroadcast') {
+    if (clubId === 'biggame') throw new DomainError('Используйте раздел рассылок BIG GAME',409);
     if (!validSegments.has(action.segment)) throw new DomainError('Неизвестный сегмент рассылки', 400);
     const message = field(action.message, 4096, true);
     const title = field(action.title ?? '', 120) || broadcastSegmentLabels[action.segment];

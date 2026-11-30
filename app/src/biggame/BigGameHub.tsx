@@ -7,6 +7,8 @@ import { Heading, Person, format, money } from '../widgets';
 import { BigGameFeedbackTab } from './BigGameFeedbackTab';
 import { BigGameFinanceReportsTab } from './BigGameFinanceReportsTab';
 import { MarketingCampaigns } from './MarketingCampaigns';
+import { BroadcastDesk } from './BroadcastDesk';
+import { ReferralDesk, ContentDesk } from './ProgramDesks';
 import { PartnershipTab } from './PartnershipTab';
 import { CommunitySettings } from './CommunitySettings';
 import { MarketingOverview } from './MarketingOverview';
@@ -119,7 +121,7 @@ type ReceptionGuestCard = {
   zoneBookings: ReceptionZoneBooking[];
 };
 
-type HubTab = 'partners' | 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'feedback' | 'audit';
+type HubTab = 'broadcasts' | 'referrals' | 'cms' | 'partners' | 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'feedback' | 'audit';
 
 const dateTimeFmt = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit',
@@ -330,6 +332,9 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
               {canFinance ? 'Финансы и удержание' : 'Удержание'}
             </button>
           )}
+          {overview?.actor.permissions.includes('broadcasts') && <button type="button" aria-pressed={tab==='broadcasts'} onClick={()=>setTab('broadcasts')}>Рассылки</button>}
+          {overview?.actor.permissions.includes('referrals') && <button type="button" aria-pressed={tab==='referrals'} onClick={()=>setTab('referrals')}>Рефералы</button>}
+          {overview?.actor.permissions.includes('cms') && <button type="button" aria-pressed={tab==='cms'} onClick={()=>setTab('cms')}>Контент</button>}
           {overview?.actor.permissions.includes('partners') && <button type="button" aria-pressed={tab==='partners'} onClick={()=>setTab('partners')}>Партнёрства</button>}
           {overview?.actor.permissions.includes('chats') && <button type="button" aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>Чаты</button>}
           {canFeedback && (
@@ -347,6 +352,9 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
 
       {loading && !overview && <p className="empty">Подключаемся к сервису приложения BIG GAME…</p>}
 
+      {overview?.actor.permissions.includes('broadcasts') && tab==='broadcasts' && <BroadcastDesk/>}
+      {overview?.actor.permissions.includes('referrals') && tab==='referrals' && <ReferralDesk />}
+      {overview?.actor.permissions.includes('cms') && tab==='cms' && <ContentDesk />}
       {overview?.actor.permissions.includes('partners') && tab==='partners' && <PartnershipTab />}
       {overview?.actor.permissions.includes('chats') && tab === 'chats' && <BigGameChats />}
       {overview && tab === 'overview' && (
