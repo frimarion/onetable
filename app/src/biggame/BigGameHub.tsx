@@ -14,6 +14,7 @@ import { CommunitySettings } from './CommunitySettings';
 import { MarketingOverview } from './MarketingOverview';
 import { BigGameChats } from './BigGameChats';
 import { BigGameHallTab } from './BigGameHallTab';
+import { BigGameAwardsTab } from './BigGameAwardsTab';
 
 type StaffActor = {
   id: string;
@@ -121,7 +122,7 @@ type ReceptionGuestCard = {
   zoneBookings: ReceptionZoneBooking[];
 };
 
-type HubTab = 'broadcasts' | 'referrals' | 'cms' | 'partners' | 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'feedback' | 'audit';
+type HubTab = 'broadcasts' | 'referrals' | 'cms' | 'partners' | 'chats' | 'overview' | 'reception' | 'hall' | 'reports' | 'awards' | 'feedback' | 'audit';
 
 const dateTimeFmt = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit',
@@ -208,6 +209,7 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
   );
   const canFinance = Boolean(overview?.actor.permissions.includes('finance'));
   const canGuestsExport = Boolean(overview?.actor.permissions.includes('guests'));
+  const canAwards = Boolean(overview?.actor.permissions.includes('seasons_awards'));
   const canFeedback = Boolean(overview?.actor.permissions.includes('feedback'));
   const canAudit = Boolean(overview?.actor.permissions.includes('audit'));
 
@@ -330,6 +332,11 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
           {canReports && (
             <button type="button" aria-pressed={tab === 'reports'} onClick={() => setTab('reports')}>
               {canFinance ? 'Финансы и удержание' : 'Удержание'}
+            </button>
+          )}
+          {canAwards && (
+            <button type="button" aria-pressed={tab === 'awards'} onClick={() => setTab('awards')}>
+              Рейтинг и награды
             </button>
           )}
           {overview?.actor.permissions.includes('broadcasts') && <button type="button" aria-pressed={tab==='broadcasts'} onClick={()=>setTab('broadcasts')}>Рассылки</button>}
@@ -566,6 +573,10 @@ export default function BigGameHub({ club, onSynced }: { club: Club; onSynced?: 
           canGuestsExport={canGuestsExport}
           onChanged={() => void loadOverview()}
         />
+      )}
+
+      {overview && tab === 'awards' && canAwards && (
+        <BigGameAwardsTab onChanged={() => void loadOverview()} />
       )}
 
       {overview && tab === 'feedback' && canFeedback && <BigGameFeedbackTab />}

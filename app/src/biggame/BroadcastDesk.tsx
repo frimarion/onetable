@@ -60,27 +60,123 @@ export function BroadcastDesk({initialSegment='all'}:{initialSegment?:string}) {
   const cached=useRef<Desk|null>(null);
   if(data)cached.current=data;
   const options=segments || cached.current?.segments || {};
-  return <section className="panel crm-panel"><div className="panel-head"><h2>Рассылки в Telegram</h2>
-    <button type="button" className="button compact" onClick={()=>refresh(n=>n+1)}>Обновить</button></div>
-    <div className="crm-panel-body">{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <form className="crm-broadcast-form" onSubmit={e=>{e.preventDefault();void send();}}>
-      <label>Аудитория<select disabled={busy} value={segment} onChange={e=>changeAudience(e.target.value,'')}>
-        {Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-      {segment==='tag' && <label>Тег<input disabled={busy} value={filter} onChange={e=>changeAudience(segment,e.target.value)}/></label>}
-      {segment==='tournament' && <label>Турнир<select disabled={busy} value={filter} onChange={e=>changeAudience(segment,e.target.value)}>
-        <option value="">Выберите турнир</option>{(data || cached.current)?.tournaments.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-      {data?<details><summary>Получатели · {ids.length}</summary>{data.recipients.length===0?<p>Нет гостей с согласием и привязанным Telegram.</p>:
-        data.recipients.map(p=><label key={p.id}><span><input type="checkbox" disabled={busy} checked={!excluded.has(p.id)} onChange={e=>{
-          const next=new Set(excluded);if(e.target.checked)next.delete(p.id);else next.add(p.id);setExcluded(next);
-        }}/> {p.nickname}</span></label>)}</details>:<p role="status">Загрузка аудитории…</p>}
-      <label>Название в CRM<input disabled={busy} value={title} required maxLength={120} onChange={e=>setTitle(e.target.value)}/></label>
-      <label>Сообщение гостю<textarea disabled={busy} value={message} required rows={4} maxLength={4096} onChange={e=>setMessage(e.target.value)}/></label>
-      <button className="button primary" disabled={busy || !ids.length || !message.trim() || !title.trim()}>Отправить в Telegram · {ids.length}</button>
-    </form>
-    <h3>История рассылок</h3>{!data?.history.length && <p className="muted">Рассылок пока нет.</p>}
-    {data?.history.map(b=><div key={b.id} className="crm-broadcast-item"><button className="button compact" type="button"
-      aria-expanded={batch===b.id} onClick={()=>{setDetails([]);open(batch===b.id?'':b.id);}}>{b.title}</button>
-      <p>{b.segment_label} · Принято Telegram: {b.sent} из {b.total} · В очереди: {b.pending}</p>
-      {batch===b.id && <ul>{details.map(d=><li key={d.player_id}>{d.nickname} · {labels[d.state]}</li>)}</ul>}</div>)}</div></section>;
+  return (
+    <div className="crm-two-col">
+      <section className="panel crm-panel">
+        <div className="panel-head">
+          <h2>Новая рассылка в Telegram</h2>
+          <span className="count">Получателей: {ids.length}</span>
+        </div>
+        <div className="crm-panel-body crm-stack">
+          {error && <p className="alert" role="alert">{error}</p>}
+          {notice && <p className="inline-ok" role="status">{notice}</p>}
+          <form className="admin-form" onSubmit={e => { e.preventDefault(); void send(); }}>
+            <label>
+              Аудитория
+              <select disabled={busy} value={segment} onChange={e => changeAudience(e.target.value, '')}>
+                {Object.entries(options).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {segment === 'tag' && (
+              <label>
+                Тег
+                <input disabled={busy} value={filter} onChange={e => changeAudience(segment, e.target.value)} placeholder="Например: VIP" />
+              </label>
+            )}
+            {segment === 'tournament' && (
+              <label>
+                Турнир
+                <select disabled={busy} value={filter} onChange={e => changeAudience(segment, e.target.value)}>
+                  <option value="">Выберите турнир</option>
+                  {(data || cached.current)?.tournaments.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+            )}
+            {data ? (
+              <details className="bg-chat-profile bg-card-row">
+                <summary>Получатели с согласием и Telegram · {ids.length} из {data.recipients.length}</summary>
+                {data.recipients.length === 0 ? (
+                  <p className="muted">Нет гостей с согласием на рассылки и привязанным Telegram.</p>
+                ) : (
+                  <div className="bg-recipients-list">
+                    {data.recipients.map(p => (
+                      <label key={p.id} className="bg-recipient-chip">
+                        <input
+                          type="checkbox"
+                          disabled={busy}
+                          checked={!excluded.has(p.id)}
+                          onChange={e => {
+                            const next = new Set(excluded);
+                            if (e.target.checked) next.delete(p.id);
+                            else next.add(p.id);
+                            setExcluded(next);
+                          }}
+                        />
+                        <span>{p.nickname}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </details>
+            ) : (
+              <p className="muted" role="status">Загрузка аудитории…</p>
+            )}
+            <label>
+              Название в CRM
+              <input disabled={busy} value={title} required maxLength={120} onChange={e => setTitle(e.target.value)} placeholder="Анонс пятничного турнира" />
+            </label>
+            <label>
+              Сообщение гостю
+              <textarea disabled={busy} value={message} required rows={4} maxLength={4096} onChange={e => setMessage(e.target.value)} placeholder="Текст сообщения в Telegram…" />
+            </label>
+            <div className="actions">
+              <button className="button primary" disabled={busy || !ids.length || !message.trim() || !title.trim()}>
+                Отправить в Telegram · {ids.length}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section className="panel crm-panel">
+        <div className="panel-head">
+          <h2>История рассылок</h2>
+          <button type="button" className="button compact" onClick={() => refresh(n => n + 1)}>Обновить</button>
+        </div>
+        <div className="crm-panel-body crm-stack">
+          {!data?.history.length && <p className="empty">Рассылок пока нет.</p>}
+          {data?.history.map(b => (
+            <div key={b.id} className="bg-card-row">
+              <div className="bg-detail-heading">
+                <strong>{b.title}</strong>
+                <button
+                  className="button compact"
+                  type="button"
+                  aria-expanded={batch === b.id}
+                  onClick={() => { setDetails([]); open(batch === b.id ? '' : b.id); }}
+                >
+                  {batch === b.id ? 'Скрыть статусы' : 'Статусы доставки'}
+                </button>
+              </div>
+              <p className="muted">
+                {b.segment_label} · Принято Telegram: <strong>{b.sent}</strong> из {b.total}
+                {b.pending > 0 ? ` · В очереди: ${b.pending}` : ''}
+              </p>
+              {batch === b.id && (
+                <ul className="bg-delivery-list">
+                  {details.map(d => (
+                    <li key={d.player_id}>
+                      <span>{d.nickname}</span>
+                      <span className="muted">{labels[d.state] || d.state}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
 }
 
