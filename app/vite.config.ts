@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import type { Command } from './shared/model.ts';
 import { seed, sessions } from './server/seed.ts';
-import { command, DomainError, paymentReportData, snapshot } from './server/tournament.ts';
+import { clubCrmSnapshot, command, DomainError, paymentReportData, snapshot } from './server/tournament.ts';
 import { publicSchedule } from './server/definitions.ts';
 import { onlineRegistration } from './server/registration.ts';
 import { paymentReportIds, sendPaymentWorkbook } from './server/paymentWorkbook.ts';
@@ -61,17 +61,20 @@ function localApi(): Plugin {
       }
       const match = /^[/]api[/]tournaments[/]([a-zA-Z0-9_-]+)([/](?:commands|payments\.xlsx))?$/.exec(url.pathname);
       const create = url.pathname === '/api/clubs/' + session.club.id + '/tournaments';
+      const clubCrm = url.pathname === '/api/clubs/' + session.club.id + '/crm';
+      const clubCrmCmd = url.pathname === '/api/clubs/' + session.club.id + '/crm/commands';
       const id = match?.[1] ?? null;
       const batchReport = req.method === 'POST' && url.pathname === '/api/payments.xlsx';
-      if (!match && !create && !batchReport) return send(404, { error: 'Страница не найдена' });
+      if (!match && !create && !clubCrm && !clubCrmCmd && !batchReport) return send(404, { error: 'Страница не найдена' });
       const db = await (database ??= connect());
+      if (req.method === 'GET' && clubCrm) return send(200, await clubCrmSnapshot(db, session));
       if (batchReport || (req.method === 'GET' && id && match?.[2] === '/payments.xlsx')) {
         if (session.role !== 'admin') throw new DomainError('Нет доступа к отчёту', 403);
         const ids = batchReport ? paymentReportIds((await readJson(req))?.tournamentIds) : [id!];
         return await sendPaymentWorkbook(res, await paymentReportData(db, session, ids));
       }
       if (req.method === 'GET' && id && !match?.[2]) return send(200, await snapshot(db, session, id));
-      if (req.method === 'POST' && (create || match?.[2] === '/commands')) {
+      if (req.method === 'POST' && (create || clubCrmCmd || match?.[2] === '/commands')) {
         const payload: { id?: unknown; action?: Command } | null = await readJson(req);
         if (!payload?.action || typeof payload.id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(payload.id)) {
           throw new DomainError('Укажите идентификатор и действие', 400);

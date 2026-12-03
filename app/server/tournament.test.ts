@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { seed, sessions } from './seed.ts';
-import { command, paymentReportData, snapshot } from './tournament.ts';
+import { clubCrmSnapshot, command, paymentReportData, snapshot } from './tournament.ts';
 import { publicSchedule } from './definitions.ts';
 import { onlineRegistration } from './registration.ts';
 import { planSeating } from './seating.ts';
@@ -985,4 +985,68 @@ test('роли клуба ограничивают турнирные дейст
   const player = next.entries.find(entry => entry.playerId === 'p1')!;
   assert.equal(player.seatNo, 8);
   assert.equal(player.reentries, current.entries.find(entry => entry.playerId === 'p1')!.reentries + 1);
+});
+
+test('клубная CRM и воронка работают даже когда в клубе нет ни одного турнира', async t => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
+  await db.query(
+    "INSERT INTO clubs (id, name, venue, accent) VALUES ('biggame', 'BIG GAME', 'Москва', '#127a52')",
+  );
+  const owner = {
+    token: 'club:biggame',
+    club: { id: 'biggame', name: 'BIG GAME', venue: 'Москва', accent: '#127a52' },
+    role: 'admin',
+    memberRole: 'owner',
+    table: null,
+  } as const;
+
+  const initial = await clubCrmSnapshot(db, owner);
+  assert.equal(initial.schedule.length, 0);
+  assert.equal(initial.roster.length, 0);
+
+  await command(db, owner, null, randomUUID(), {
+    type: 'addPlayer',
+    name: 'Александр Тест',
+    nickname: 'AlexBG',
+    source: 'Приложение BIG GAME',
+    note: '',
+    tags: 'VIP',
+    owner: 'Менеджер Анна',
+    stage: 'registered',
+  });
+
+  const afterAdd = await clubCrmSnapshot(db, owner);
+  assert.equal(afterAdd.roster.length, 1);
+  const guest = afterAdd.roster[0]!;
+  assert.equal(guest.stage, 'registered');
+  assert.equal(guest.owner, 'Менеджер Анна');
+
+  await command(db, owner, null, randomUUID(), {
+    type: 'setPlayerStage',
+    playerId: guest.id,
+    stage: 'first_visit',
+  });
+  await command(db, owner, null, randomUUID(), {
+    type: 'updatePlayer',
+    playerId: guest.id,
+    source: guest.source,
+    note: 'Позвонить перед игрой',
+    tags: guest.tags,
+    owner: 'Флор Дмитрий',
+  });
+  await command(db, owner, null, randomUUID(), {
+    type: 'addCrmTask',
+    playerId: guest.id,
+    kind: 'call',
+    title: 'Пригласить на пятничную игру',
+    assignee: 'Флор Дмитрий',
+    dueAt: Date.now() + 3_600_000,
+  });
+
+  const updated = await clubCrmSnapshot(db, owner);
+  assert.equal(updated.roster[0]!.stage, 'first_visit');
+  assert.equal(updated.roster[0]!.owner, 'Флор Дмитрий');
+  assert.equal(updated.crm.tasks.length, 1);
 });

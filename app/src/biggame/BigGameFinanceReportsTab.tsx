@@ -1,9 +1,28 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Download, Plus, RotateCcw, Search } from 'lucide-react';
+import { Calendar, ChevronRight, Download, Plus, RotateCcw, Search } from 'lucide-react';
 import { request } from '../api';
 import { matchesQuery } from '../../shared/search';
-import { format, money } from '../widgets';
+import { Person, SearchBox, format, money } from '../widgets';
 import { downloadBigGameWorkbook } from './useBigGameOverview';
+
+export type RetentionGuestRow = {
+  playerId: string;
+  nickname: string;
+  name: string;
+  source: string;
+  membershipId: string;
+  telegramConsent: boolean;
+  firstVisitMsk: string;
+  lastVisitMsk: string;
+  visitsInPeriod: number;
+  totalVisitsUpToEnd: number;
+  daysSinceLastVisit: number;
+  isFirstInPeriod: boolean;
+  returned7d: boolean;
+  returned14d: boolean;
+  returned30d: boolean;
+  isInactive30d: boolean;
+};
 
 export type RetentionReport = {
   startDateMsk: string;
@@ -21,6 +40,7 @@ export type RetentionReport = {
   returnedIn30DaysPct: number;
   inactiveCount: number;
   avgVisitsPerGuest: number;
+  guestRows?: RetentionGuestRow[];
 };
 
 type FinanceSummary = {
@@ -76,10 +96,24 @@ function monthStartMskIso(): string {
   return `${t.slice(0, 8)}01`;
 }
 
-export function BigGameRetentionPanel() {
+type RetentionGuestFilter = 'all' | 'one' | 'two_plus' | 'ret7' | 'ret14' | 'ret30' | 'inactive30';
+
+export function BigGameRetentionPanel({
+  knownPlayerIds,
+  onSelectGuest,
+}: {
+  knownPlayerIds?: Set<string>;
+  onSelectGuest?: (playerId: string) => void;
+} = {}) {
+  const [draftFromMsk, setDraftFromMsk] = useState(monthStartMskIso);
+  const [draftToMsk, setDraftToMsk] = useState(todayMskIso);
   const [fromMsk, setFromMsk] = useState(monthStartMskIso);
   const [toMsk, setToMsk] = useState(todayMskIso);
+  const [searchTick, setSearchTick] = useState(0);
   const [retention, setRetention] = useState<RetentionReport | null>(null);
+  const [guestRows, setGuestRows] = useState<RetentionGuestRow[]>([]);
+  const [guestFilter, setGuestFilter] = useState<RetentionGuestFilter>('all');
+  const [guestQuery, setGuestQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
@@ -90,8 +124,29 @@ export function BigGameRetentionPanel() {
       setError('');
       try {
         const qs = `?from=${encodeURIComponent(fromMsk)}&to=${encodeURIComponent(toMsk)}`;
-        const res = await request<{ report: RetentionReport }>(`/api/biggame/analytics/retention${qs}`, { signal });
-        if (!signal?.aborted) setRetention(res.report);
+        try {
+          const res = await request<{
+            fromMsk?: string;
+            toMsk?: string;
+            retention?: RetentionReport & { guestRows?: RetentionGuestRow[] };
+          }>(`/api/biggame/reports/retention${qs}`, { signal });
+          if (!signal?.aborted && res.retention) {
+            setRetention({
+              ...res.retention,
+              startDateMsk: res.retention.startDateMsk || res.fromMsk || fromMsk,
+              endDateMsk: res.retention.endDateMsk || res.toMsk || toMsk,
+            });
+            setGuestRows(Array.isArray(res.retention.guestRows) ? res.retention.guestRows : []);
+            return;
+          }
+        } catch {
+          if (signal?.aborted) return;
+        }
+        const fallback = await request<{ report: RetentionReport }>(`/api/biggame/analytics/retention${qs}`, { signal });
+        if (!signal?.aborted) {
+          setRetention(fallback.report);
+          setGuestRows(Array.isArray(fallback.report.guestRows) ? fallback.report.guestRows : []);
+        }
       } catch (reason) {
         if (!signal?.aborted) {
           setError(reason instanceof Error ? reason.message : 'Не удалось загрузить когорты удержания');
@@ -100,7 +155,7 @@ export function BigGameRetentionPanel() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [fromMsk, toMsk],
+    [fromMsk, toMsk, searchTick],
   );
 
   useEffect(() => {
@@ -108,6 +163,30 @@ export function BigGameRetentionPanel() {
     void loadRetention(controller.signal);
     return () => controller.abort();
   }, [loadRetention]);
+
+  function handleApplyPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextFrom = draftFromMsk || monthStartMskIso();
+    const nextTo = draftToMsk || todayMskIso();
+    setFromMsk(nextFrom);
+    setToMsk(nextTo);
+    setSearchTick(t => t + 1);
+  }
+
+  const filteredGuestRows = useMemo(() => {
+    const q = guestQuery.trim();
+    return guestRows.filter(row => {
+      if (guestFilter === 'all' && row.visitsInPeriod <= 0) return false;
+      if (guestFilter === 'one' && row.visitsInPeriod !== 1) return false;
+      if (guestFilter === 'two_plus' && row.visitsInPeriod < 2) return false;
+      if (guestFilter === 'ret7' && !row.returned7d) return false;
+      if (guestFilter === 'ret14' && !row.returned14d) return false;
+      if (guestFilter === 'ret30' && !row.returned30d) return false;
+      if (guestFilter === 'inactive30' && !row.isInactive30d) return false;
+      if (q && !matchesQuery(q, [row.nickname, row.name, row.source, row.membershipId])) return false;
+      return true;
+    });
+  }, [guestRows, guestFilter, guestQuery]);
 
   async function handleExport() {
     setDownloading(true);
@@ -128,66 +207,215 @@ export function BigGameRetentionPanel() {
     <div className="crm-stack">
       {error && <p className="alert" role="alert">{error}</p>}
 
-      <div className="crm-filter-bar">
+      <form className="crm-filter-bar" onSubmit={handleApplyPeriod}>
         <div className="crm-date-range">
           <Calendar size={15} className="muted" />
           <input
             type="date"
             aria-label="Начало периода МСК"
-            value={fromMsk}
-            onChange={event => setFromMsk(event.target.value)}
+            value={draftFromMsk}
+            onChange={event => setDraftFromMsk(event.target.value)}
           />
           <span className="muted">—</span>
           <input
             type="date"
             aria-label="Конец периода МСК"
-            value={toMsk}
-            onChange={event => setToMsk(event.target.value)}
+            value={draftToMsk}
+            onChange={event => setDraftToMsk(event.target.value)}
           />
+          <button type="submit" className="button primary compact" disabled={loading}>
+            <Search size={15} /> {loading ? 'Ищем…' : 'Показать'}
+          </button>
         </div>
 
         <button type="button" className="button" disabled={downloading || loading} onClick={() => void handleExport()}>
           <Download size={15} /> {downloading ? 'Готовим…' : 'Удержание 7/14/30 (.xlsx)'}
         </button>
-      </div>
+      </form>
 
       {loading && !retention && <p className="empty">Рассчитываем когорты возвращаемости…</p>}
 
       {retention && (
-        <section className="panel crm-metrics-grid" aria-label="Метрики удержания 7, 14 и 30 дней">
-          <div className="crm-metric-cell">
-            <span>Уникальных гостей</span>
-            <strong>{format.format(retention.uniqueGuestsInPeriod)}</strong>
-            <small className="muted">визитов: {retention.totalVisitsInPeriod} · ср. {retention.avgVisitsPerGuest}</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>1 визит / 2+ визита</span>
-            <strong>
-              {retention.oneVisitCount} <span className="crm-kpi-sep">/</span> {retention.twoPlusVisitsCount}
-            </strong>
-            <small className="muted">новых гостей в периоде: {retention.firstTimeGuestsInPeriod}</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Возврат за 7 дней</span>
-            <strong>{retention.returnedIn7Days}</strong>
-            <small className="muted">{retention.returnedIn7DaysPct}% от новичков периода</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Возврат за 14 дней</span>
-            <strong className="accent">{retention.returnedIn14Days}</strong>
-            <small className="muted">{retention.returnedIn14DaysPct}% от новичков периода</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Возврат за 30 дней</span>
-            <strong>{retention.returnedIn30Days}</strong>
-            <small className="muted">{retention.returnedIn30DaysPct}% от новичков периода</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Неактивные 30+ дней</span>
-            <strong className="owing">{retention.inactiveCount}</strong>
-            <small className="muted">спящий сегмент на {retention.endDateMsk}</small>
-          </div>
-        </section>
+        <>
+          <section className="panel crm-metrics-grid" aria-label="Метрики удержания 7, 14 и 30 дней">
+            <button
+              type="button"
+              className={`crm-metric-cell bg-metric-card${guestFilter === 'all' ? ' active' : ''}`}
+              onClick={() => setGuestFilter('all')}
+            >
+              <span>Уникальных гостей</span>
+              <strong>{format.format(retention.uniqueGuestsInPeriod)}</strong>
+              <small className="muted">визитов: {retention.totalVisitsInPeriod} · ср. {retention.avgVisitsPerGuest}</small>
+            </button>
+            <button
+              type="button"
+              className={`crm-metric-cell bg-metric-card${guestFilter === 'one' || guestFilter === 'two_plus' ? ' active' : ''}`}
+              onClick={() => setGuestFilter(guestFilter === 'one' ? 'two_plus' : 'one')}
+            >
+              <span>1 визит / 2+ визита</span>
+              <strong>
+                {retention.oneVisitCount} <span className="crm-kpi-sep">/</span> {retention.twoPlusVisitsCount}
+              </strong>
+              <small className="muted">новых гостей в периоде: {retention.firstTimeGuestsInPeriod}</small>
+            </button>
+            <button
+              type="button"
+              className={`crm-metric-cell bg-metric-card${guestFilter === 'ret7' ? ' active' : ''}`}
+              onClick={() => setGuestFilter(guestFilter === 'ret7' ? 'all' : 'ret7')}
+            >
+              <span>Возврат за 7 дней</span>
+              <strong>{retention.returnedIn7Days}</strong>
+              <small className="muted">{retention.returnedIn7DaysPct}% от новичков периода</small>
+            </button>
+            <button
+              type="button"
+              className={`crm-metric-cell bg-metric-card${guestFilter === 'ret14' ? ' active' : ''}`}
+              onClick={() => setGuestFilter(guestFilter === 'ret14' ? 'all' : 'ret14')}
+            >
+              <span>Возврат за 14 дней</span>
+              <strong className="accent">{retention.returnedIn14Days}</strong>
+              <small className="muted">{retention.returnedIn14DaysPct}% от новичков периода</small>
+            </button>
+            <button
+              type="button"
+              className={`crm-metric-cell bg-metric-card${guestFilter === 'ret30' ? ' active' : ''}`}
+              onClick={() => setGuestFilter(guestFilter === 'ret30' ? 'all' : 'ret30')}
+            >
+              <span>Возврат за 30 дней</span>
+              <strong>{retention.returnedIn30Days}</strong>
+              <small className="muted">{retention.returnedIn30DaysPct}% от новичков периода</small>
+            </button>
+            <button
+              type="button"
+              className={`crm-metric-cell bg-metric-card${guestFilter === 'inactive30' ? ' active' : ''}`}
+              onClick={() => setGuestFilter(guestFilter === 'inactive30' ? 'all' : 'inactive30')}
+            >
+              <span>Неактивные 30+ дней</span>
+              <strong className="owing">{retention.inactiveCount}</strong>
+              <small className="muted">спящий сегмент на {retention.endDateMsk}</small>
+            </button>
+          </section>
+
+          <section className="panel crm-panel" aria-label="Гости за выбранный период">
+            <div className="panel-head">
+              <div>
+                <h2>
+                  Гости за период {retention.startDateMsk} — {retention.endDateMsk}
+                </h2>
+                <p className="muted crm-panel-sub">
+                  Показано: {filteredGuestRows.length} · нажмите на любую карточку выше для фильтрации
+                </p>
+              </div>
+              <div className="crm-segmented" role="group" aria-label="Фильтр визитов в периоде">
+                <button
+                  type="button"
+                  className={`crm-seg-btn${guestFilter === 'all' ? ' active' : ''}`}
+                  onClick={() => setGuestFilter('all')}
+                >
+                  Все ({retention.uniqueGuestsInPeriod})
+                </button>
+                <button
+                  type="button"
+                  className={`crm-seg-btn${guestFilter === 'one' ? ' active' : ''}`}
+                  onClick={() => setGuestFilter('one')}
+                >
+                  1 визит ({retention.oneVisitCount})
+                </button>
+                <button
+                  type="button"
+                  className={`crm-seg-btn${guestFilter === 'two_plus' ? ' active' : ''}`}
+                  onClick={() => setGuestFilter('two_plus')}
+                >
+                  2+ ({retention.twoPlusVisitsCount})
+                </button>
+                <button
+                  type="button"
+                  className={`crm-seg-btn${guestFilter === 'inactive30' ? ' active' : ''}`}
+                  onClick={() => setGuestFilter('inactive30')}
+                >
+                  Спящие 30+ ({retention.inactiveCount})
+                </button>
+              </div>
+            </div>
+
+            <div className="crm-panel-body">
+              <SearchBox
+                value={guestQuery}
+                onChange={setGuestQuery}
+                placeholder="Найти гостя в периоде: имя, ник, источник"
+              />
+
+              {filteredGuestRows.length > 0 ? (
+                <div className="bg-ret-table">
+                  <div className="bg-ret-row bg-ret-head">
+                    <span>Гость</span>
+                    <span>Источник</span>
+                    <span className="num">В периоде / всего</span>
+                    <span>Первый / последний визит</span>
+                    <span>Статус</span>
+                    <span />
+                  </div>
+                  {filteredGuestRows.map(row => {
+                    const canOpen = Boolean(onSelectGuest && (!knownPlayerIds || knownPlayerIds.has(row.playerId)));
+                    const badges: string[] = [];
+                    if (row.isFirstInPeriod) badges.push('Новый');
+                    if (row.returned7d) badges.push('7д');
+                    else if (row.returned14d) badges.push('14д');
+                    else if (row.returned30d) badges.push('30д');
+                    if (row.isInactive30d) badges.push('30+ дн. не был');
+
+                    const content = (
+                      <>
+                        <Person name={row.name || row.nickname || 'Гость'} nickname={row.nickname} />
+                        <span className="muted">{row.source || '—'}</span>
+                        <span className="num">
+                          <strong>{row.visitsInPeriod}</strong>
+                          <span className="muted"> / {row.totalVisitsUpToEnd}</span>
+                        </span>
+                        <span className="muted">
+                          {row.firstVisitMsk || '—'} → {row.lastVisitMsk || '—'}
+                        </span>
+                        <span className="bg-ret-badges">
+                          {badges.length > 0 ? (
+                            badges.map(b => (
+                              <span key={b} className="crm-deal-tag">
+                                {b}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </span>
+                        {canOpen ? <ChevronRight size={16} /> : <span />}
+                      </>
+                    );
+
+                    return canOpen ? (
+                      <button
+                        key={row.playerId}
+                        type="button"
+                        className="bg-ret-row full-row"
+                        onClick={() => onSelectGuest?.(row.playerId)}
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div key={row.playerId} className="bg-ret-row">
+                        {content}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="empty">
+                  {guestRows.length === 0
+                    ? 'За выбранный период гостей с визитами не найдено.'
+                    : 'По выбранному фильтру гостей нет.'}
+                </p>
+              )}
+            </div>
+          </section>
+        </>
       )}
     </div>
   );

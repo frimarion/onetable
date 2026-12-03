@@ -3,7 +3,7 @@ import type { PGlite, Transaction } from '@electric-sql/pglite';
 import { remaining, type Command, type CommandResult, type Entry, type JournalItem, type Payment, type Player, type Session, type Snapshot, type Status, type Table, type Tournament, type Visit } from '../shared/model.ts';
 import type { RatingPreset } from '../shared/rating.ts';
 import { planSeating } from './seating.ts';
-import { defaultConfig, methods, registrationOpen, type CashCommand, type OperationsCommand, type Preset } from '../shared/operations.ts';
+import { defaultConfig, defaultDisplay, methods, registrationOpen, type CashCommand, type OperationsCommand, type Preset } from '../shared/operations.ts';
 import { assign, charge, operate, operationTypes, seatsOf } from './operations.ts';
 import { clock, configOf, displayOf, refreshClock, structureOf, type StateRow } from './runtime.ts';
 import { cashOperation, cashTypes, postPayment } from './cash.ts';
@@ -76,6 +76,76 @@ function maskRosterPhone(phone: string): string {
   const digits = clean.replace(/\D+/g, '');
   if (digits.length < 6) return '***';
   return `+${digits[0]} (***) ***-${digits.slice(-4, -2)}-${digits.slice(-2)}`;
+}
+
+async function loadClubCrmCore(tx: Transaction, session: Session) {
+  const admin = session.role === 'admin';
+  const finances = admin && (session.memberRole === undefined || session.memberRole === 'owner');
+  const maskPii = session.memberRole === 'marketer';
+  const crm = admin ? await loadCrmData(tx, session.club.id) : emptyCrmData;
+  const roster = admin ? (await tx.query<Omit<Player, 'registeredAt'> & { registeredAt: string }>(
+    'SELECT id,name,nickname,source,note,tags,phone,telegram,instagram,registered_at AS "registeredAt",telegram_consent AS "telegramConsent",stage,owner FROM players WHERE club_id=$1 ORDER BY name,id',
+    [session.club.id])).rows.map(player => ({
+      ...player,
+      phone: maskPii ? maskRosterPhone(player.phone) : player.phone,
+      telegram: maskPii ? (player.telegram ? '@***' : '') : player.telegram,
+      instagram: maskPii ? '' : player.instagram,
+      registeredAt: Number(player.registeredAt),
+      stage: isPipelineStage(player.stage) ? player.stage : 'lead',
+    })) : [];
+  const visits = admin ? timed<Visit>((await tx.query<Timed<Visit>>(
+    'SELECT e.player_id AS "playerId",t.id AS "tournamentId",t.name AS "tournamentName",e.visited_at AS time FROM entries e JOIN tournaments t ON t.id=e.tournament_id WHERE e.club_id=$1 AND e.visited_at IS NOT NULL ORDER BY e.visited_at DESC',
+    [session.club.id])).rows) : [];
+  const payments = finances ? await clubPayments(tx, session.club.id) : [];
+  return {
+    roster,
+    visits,
+    payments,
+    crm: finances ? crm : { ...crm, broadcasts: crm.broadcasts.map(item => ({ ...item, revenue: 0 })) },
+  };
+}
+
+/**
+ * Клубный снимок CRM (база гостей, канбан-воронка, задачи, удержание),
+ * не требующий наличия созданных турниров в расписании.
+ */
+export async function clubCrmSnapshot(db: PGlite, session: Session): Promise<Snapshot> {
+  if (session.role !== 'admin') throw new DomainError('Нет доступа к CRM клуба', 403);
+  return db.transaction(async tx => {
+    const now = Date.now();
+    const tournamentManager = session.memberRole === undefined || session.memberRole === 'owner' || session.memberRole === 'admin';
+    const schedule = (await tx.query<Tournament>(
+      `SELECT ${tournamentColumns} FROM tournaments WHERE club_id=$1 AND ($2::boolean OR state<>'draft')
+       ORDER BY CASE state WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END,starts_at NULLS LAST,name,id`,
+      [session.club.id, tournamentManager],
+    )).rows;
+    const { roster, visits, payments, crm } = await loadClubCrmCore(tx, session);
+    return {
+      tournament: { id: '', name: '', clubId: session.club.id, state: 'draft', startsAt: null, description: '', layout: null },
+      schedule,
+      club: session.club,
+      role: session.role,
+      revision: 0,
+      serverTime: now,
+      clock: { level: 0, remaining: 0, startedAt: null, duration: 0, manualBreak: false },
+      structure: [],
+      display: defaultDisplay,
+      manualStats: { entered: 0, reentries: 0, out: 0 },
+      presets: [],
+      ratingPresets: [],
+      config: defaultConfig,
+      results: [],
+      stats: { registered: 0, active: 0, entered: 0, addons: 0, addonChips: 0, seated: 0, reentries: 0 },
+      tables: [],
+      waitlist: { people: [], canAdmit: false },
+      entries: [],
+      roster,
+      visits,
+      payments,
+      journal: [],
+      crm,
+    };
+  });
 }
 
 export async function snapshot(db: PGlite, session: Session, id: string): Promise<Snapshot> {
@@ -220,8 +290,16 @@ const crmRoleActions = [...crmTypes, 'addPlayer', 'updatePlayer'];
 const knownActions = ['dealerSeat', ...cashTypes, ...operationTypes, ...crmTypes, ...entryActions, 'addPlayer', 'updatePlayer', 'payment', 'createTournament', 'copyTournamentWeek', 'updateTournament', 'publishTournament', 'setWaitlistArrival', 'admitWaitlist', 'removeWaitlist', 'start', 'finish', 'autoSeat', 'toggleClock', 'nextLevel'];
 
 export async function command(db: PGlite, session: Session, id: string | null, requestId: string, action: Command): Promise<CommandResult> {
-  if (!action || !knownActions.includes(action.type) ||
-      (id === null && action.type !== 'createTournament' && action.type !== 'copyTournamentWeek')) throw new DomainError('Неизвестное действие', 400);
+  const clubOnlyAllowed = action && (
+    action.type === 'createTournament' ||
+    action.type === 'copyTournamentWeek' ||
+    (crmTypes as readonly string[]).includes(action.type) ||
+    action.type === 'updatePlayer' ||
+    (action.type === 'addPlayer' && !action.enroll)
+  );
+  if (!action || !knownActions.includes(action.type) || (id === null && !clubOnlyAllowed)) {
+    throw new DomainError('Неизвестное действие', 400);
+  }
   const isCrmOnlyRole = session.memberRole === 'marketer' || session.memberRole === 'concierge';
   const allowed = session.role === 'admin'
     ? (isCrmOnlyRole
@@ -245,6 +323,7 @@ export async function command(db: PGlite, session: Session, id: string | null, r
     }
 
     const time = Date.now();
+    const clubId = session.club.id;
     if (action.type === 'createTournament') {
       if (id !== null) await tournament(tx, session, id);
       const result = await createTournament(tx, session, action);
@@ -254,14 +333,60 @@ export async function command(db: PGlite, session: Session, id: string | null, r
       return result;
     }
     if (action.type === 'copyTournamentWeek') {
-      const message = await copyTournamentWeek(tx, session.club.id, action, time);
+      const message = await copyTournamentWeek(tx, clubId, action, time);
       await tx.query('INSERT INTO processed_commands (token,id,fingerprint,result) VALUES ($1,$2,$3,$4)', [session.token, requestId, fingerprint, message]);
       return { message };
     }
-    if (id === null) throw new DomainError('Выберите турнир', 400);
+    if (id === null) {
+      let clubMessage = '';
+      if ((crmTypes as readonly string[]).includes(action.type)) {
+        clubMessage = await crmOperation(tx, clubId, action as CrmCommand, time);
+      } else if (action.type === 'addPlayer' || action.type === 'updatePlayer') {
+        const source = field(action.source, 100);
+        const note = field(action.note, 500);
+        const tags = field(action.tags, 120);
+        const nickname = action.nickname === undefined ? null : field(action.nickname, 40);
+        const phone = action.phone === undefined ? null : field(action.phone, 40);
+        const telegram = action.telegram === undefined ? null : field(action.telegram, 60);
+        const instagram = action.instagram === undefined ? null : field(action.instagram, 60);
+        const telegramConsent = action.telegramConsent === undefined ? null : Boolean(action.telegramConsent);
+        const owner = action.owner === undefined ? null : field(action.owner, 80);
+        const stage: PipelineStage | null = action.stage === undefined ? null : (isPipelineStage(action.stage) ? action.stage : null);
+        if (action.stage !== undefined && stage === null) throw new DomainError('Неизвестный этап воронки', 400);
+        if (action.type === 'addPlayer') {
+          const name = field(action.name, 80, true);
+          const newPlayerId = randomUUID();
+          const initialStage: PipelineStage = stage ?? 'lead';
+          await tx.query(
+            'INSERT INTO players (club_id,id,name,source,note,tags,nickname,phone,telegram,instagram,registered_at,telegram_consent,stage,owner) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+            [clubId, newPlayerId, name, source, note, tags, nickname ?? '', phone ?? '', telegram ?? '', instagram ?? '', time, telegramConsent ?? false, initialStage, owner || 'Администратор']);
+          await tx.query(
+            "INSERT INTO crm_events (club_id,player_id,kind,actor,summary,created_at) VALUES ($1,$2,'created','Администратор',$3,$4)",
+            [clubId, newPlayerId, `Создана карточка гостя · этап «${pipelineStageMap[initialStage].label}»`, time]);
+          clubMessage = name + ' · карточка создана';
+        } else {
+          const name = action.name === undefined ? null : field(action.name, 80, true);
+          const targetId = field(action.playerId, 80, true);
+          const before = (await tx.query<{ stage: string }>('SELECT stage FROM players WHERE club_id=$1 AND id=$2', [clubId, targetId])).rows[0];
+          if (!before) throw new DomainError('Игрок не найден', 404);
+          const { rows } = await tx.query<{ name: string }>(
+            'UPDATE players SET source=$3,note=$4,tags=$5,name=COALESCE($6,name),nickname=COALESCE($7,nickname),phone=COALESCE($8,phone),telegram=COALESCE($9,telegram),instagram=COALESCE($10,instagram),telegram_consent=COALESCE($11,telegram_consent),stage=COALESCE($12,stage),owner=COALESCE($13,owner) WHERE club_id=$1 AND id=$2 RETURNING name',
+            [clubId, targetId, source, note, tags, name, nickname, phone, telegram, instagram, telegramConsent, stage, owner]);
+          if (stage && before.stage !== stage) {
+            const prevLabel = isPipelineStage(before.stage) ? pipelineStageMap[before.stage].label : before.stage;
+            await tx.query(
+              "INSERT INTO crm_events (club_id,player_id,kind,actor,summary,created_at) VALUES ($1,$2,'stage','Администратор',$3,$4)",
+              [clubId, targetId, `Этап изменён: «${prevLabel}» → «${pipelineStageMap[stage].label}»`, time]);
+          }
+          clubMessage = rows[0].name + ' · карточка обновлена';
+        }
+      }
+      if (!clubMessage) throw new DomainError('Выберите турнир', 400);
+      await tx.query('INSERT INTO processed_commands (token,id,fingerprint,result) VALUES ($1,$2,$3,$4)', [session.token, requestId, fingerprint, clubMessage]);
+      return { message: clubMessage };
+    }
     const row = await tournament(tx, session, id, true);
     const tournamentParams = [id];
-    const clubId = session.club.id;
     let message = '';
     const type = action.type;
     if (row.state === 'draft' && !['updateTournament', 'publishTournament', 'savePreset', 'deletePreset', 'saveRatingPreset', 'deleteRatingPreset', 'updatePlayer', ...crmTypes].includes(type)

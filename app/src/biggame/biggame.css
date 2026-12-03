@@ -234,3 +234,58 @@ button.bg-metric-card:hover .bg-metric-arrow { color: var(--accent); transform: 
   gap: 12px;
   font-size: 13px;
 }
+
+button.bg-metric-card.active {
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
+}
+
+.bg-ret-table {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.bg-ret-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.4fr) minmax(110px, 1fr) 120px 175px minmax(120px, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  text-align: start;
+}
+
+.bg-ret-row:first-child {
+  border-top: 0;
+}
+
+.bg-ret-head {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+  background: var(--ground);
+}
+
+.bg-ret-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+@media (max-width: 900px) {
+  .bg-ret-head {
+    display: none;
+  }
+  .bg-ret-row {
+    grid-template-columns: 1fr auto;
+    gap: 6px 10px;
+  }
+  .bg-ret-row > :nth-child(4),
+  .bg-ret-row > :nth-child(5) {
+    grid-column: 1 / -1;
+  }
+}

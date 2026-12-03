@@ -13,7 +13,7 @@ import {
   completeOAuthFlow, OAUTH_STATE_COOKIE, oauthProviderStatus, oauthReturnUrl, oauthStateCookieHeader, startOAuthFlow, takePendingOAuthFlow,
   verifyTelegramLogin, verifyTelegramOidcIdToken, type OAuthProvider,
 } from './oauth.ts';
-import { command, DomainError, paymentReportData, snapshot } from './tournament.ts';
+import { clubCrmSnapshot, command, DomainError, paymentReportData, snapshot } from './tournament.ts';
 import { publicSchedule } from './definitions.ts';
 import { onlineRegistration } from './registration.ts';
 import { paymentReportIds, sendPaymentWorkbook } from './paymentWorkbook.ts';
@@ -489,6 +489,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
   }
 
   const createMatch = url.pathname === '/api/clubs/' + ctx.club.id + '/tournaments';
+  const clubCrmMatch = url.pathname === '/api/clubs/' + ctx.club.id + '/crm';
+  const clubCrmCmdMatch = url.pathname === '/api/clubs/' + ctx.club.id + '/crm/commands';
   const tMatch = /^\/api\/tournaments\/([a-zA-Z0-9_-]+)(\/(?:commands|payments\.xlsx))?$/.exec(url.pathname);
   const tournamentId = tMatch?.[1] ?? null;
   const batchReport = method === 'POST' && url.pathname === '/api/payments.xlsx';
@@ -501,13 +503,17 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     return sendPaymentWorkbook(res, await paymentReportData(clubDb, ctx.session, ids));
   }
 
-  if (!tMatch && !createMatch) return sendJson(res, 404, { error: 'Страница не найдена' });
+  if (method === 'GET' && clubCrmMatch) {
+    return sendJson(res, 200, await clubCrmSnapshot(clubDb, ctx.session));
+  }
+
+  if (!tMatch && !createMatch && !clubCrmCmdMatch) return sendJson(res, 404, { error: 'Страница не найдена' });
 
   if (method === 'GET' && tournamentId && !tMatch?.[2]) {
     return sendJson(res, 200, await snapshot(clubDb, ctx.session, tournamentId));
   }
 
-  if (method === 'POST' && (createMatch || tMatch?.[2] === '/commands')) {
+  if (method === 'POST' && (createMatch || clubCrmCmdMatch || tMatch?.[2] === '/commands')) {
     const body = await readJson(req);
     const action = body.action as Command | undefined;
     const cmdId = body.id;
