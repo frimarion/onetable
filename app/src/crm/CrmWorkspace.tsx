@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Plus, RefreshCw } from 'lucide-react';
 import type { MemberRole } from '../../shared/access';
-import { buildGuestSummaries, type BroadcastSegment } from '../../shared/crm';
+import { buildGuestSummaries, pipelineStageMap, type BroadcastSegment, type PipelineStage } from '../../shared/crm';
 import type { Club, Command, CommandResult, Snapshot } from '../../shared/model';
 import { BIGGAME_CLUB_ID } from '../../shared/workspace';
 import { request, type Run } from '../api';
@@ -91,23 +91,44 @@ export function CrmWorkspace({
   const [syncingGuests, setSyncingGuests] = useState(false);
   const [exportErr, setExportErr] = useState('');
   const autoSyncedRef = useRef(false);
+  const crmEpochRef = useRef(0);
+  const pendingStagesRef = useRef(new Map<string, { stage: PipelineStage; seq: number }>());
+
+  useEffect(() => {
+    if (!clubCrmNotice) return;
+    const timer = window.setTimeout(() => setClubCrmNotice(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [clubCrmNotice]);
 
   const loadClubCrm = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, silent = false) => {
       if (!activeClub?.id) return;
-      setClubCrmLoading(true);
-      setClubCrmError('');
+      const startedEpoch = crmEpochRef.current;
+      if (!silent) {
+        setClubCrmLoading(true);
+        setClubCrmError('');
+      }
       try {
         const snap = await request<Snapshot>(`/api/clubs/${encodeURIComponent(activeClub.id)}/crm`, { signal });
-        if (!signal?.aborted) {
-          setClubCrmData(snap);
+        if (!signal?.aborted && startedEpoch === crmEpochRef.current) {
+          const active = pendingStagesRef.current;
+          const merged = active.size
+            ? {
+                ...snap,
+                roster: snap.roster.map(p => {
+                  const target = active.get(p.id);
+                  return target && p.stage !== target.stage ? { ...p, stage: target.stage } : p;
+                }),
+              }
+            : snap;
+          setClubCrmData(merged);
         }
       } catch (reason) {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && !silent) {
           setClubCrmError(reason instanceof Error ? reason.message : 'Не удалось загрузить данные CRM');
         }
       } finally {
-        if (!signal?.aborted) setClubCrmLoading(false);
+        if (!signal?.aborted && !silent) setClubCrmLoading(false);
       }
     },
     [activeClub?.id],
@@ -165,6 +186,57 @@ export function CrmWorkspace({
   const clubRun: Run = useCallback(
     async (action: Command, after?: (result: CommandResult) => void) => {
       if (!activeClub?.id) return;
+
+      // Мгновенный оптимистичный перенос карточки в воронке без блокировки интерфейса
+      if (action.type === 'setPlayerStage') {
+        const existingPlayer = clubCrmData?.roster.find(p => p.id === action.playerId);
+        const previousStage = existingPlayer?.stage;
+        const stageLabel = pipelineStageMap[action.stage]?.label ?? action.stage;
+        const playerLabel = existingPlayer ? (existingPlayer.nickname || existingPlayer.name) : '';
+        const seq = ++crmEpochRef.current;
+        pendingStagesRef.current.set(action.playerId, { stage: action.stage, seq });
+        setClubCrmError('');
+        setClubCrmData(prev => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            roster: prev.roster.map(p => (p.id === action.playerId ? { ...p, stage: action.stage } : p)),
+          };
+        });
+        setClubCrmNotice(playerLabel ? `${playerLabel} · этап «${stageLabel}»` : `Этап обновлён: ${stageLabel}`);
+        try {
+          const res = await request<CommandResult>(`/api/clubs/${encodeURIComponent(activeClub.id)}/crm/commands`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: createCmdId(), action }),
+          });
+          if (pendingStagesRef.current.get(action.playerId)?.seq === seq) {
+            pendingStagesRef.current.delete(action.playerId);
+          }
+          after?.(res);
+          if (pendingStagesRef.current.size === 0) {
+            void loadClubCrm(undefined, true);
+          }
+        } catch (reason) {
+          if (pendingStagesRef.current.get(action.playerId)?.seq === seq) {
+            pendingStagesRef.current.delete(action.playerId);
+            if (previousStage) {
+              setClubCrmData(prev => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  roster: prev.roster.map(p => (p.id === action.playerId ? { ...p, stage: previousStage } : p)),
+                };
+              });
+            }
+            setClubCrmNotice('');
+            setClubCrmError(reason instanceof Error ? reason.message : 'Не удалось перенести карточку');
+          }
+        }
+        return;
+      }
+
+      crmEpochRef.current += 1;
       setClubCrmBusy(true);
       setClubCrmError('');
       setClubCrmNotice('');
@@ -183,7 +255,7 @@ export function CrmWorkspace({
         setClubCrmBusy(false);
       }
     },
-    [activeClub?.id, loadClubCrm],
+    [activeClub?.id, clubCrmData, loadClubCrm],
   );
 
   const effectiveRun = data ? run : clubRun;

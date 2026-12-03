@@ -326,15 +326,18 @@ async function writeDoyleClubCommand(
   if (action.type === 'setPlayerStage') {
     const pidStr = String(numericPlayerId(action.playerId));
     if (!VALID_STAGES.has(action.stage)) throw new DomainError('Неизвестный этап воронки', 400);
+    const stageLabel = pipelineStages.find(s => s.id === action.stage)?.label || action.stage;
     await pg.systemTransaction(async tx => {
       await tx.query(
         `INSERT INTO doyle_player_meta (player_id, stage, updated_at) VALUES ($1,$2,$3)
          ON CONFLICT (player_id) DO UPDATE SET stage=EXCLUDED.stage, updated_at=EXCLUDED.updated_at`,
         [pidStr, action.stage, now],
       );
+      await tx.query(
+        'INSERT INTO doyle_crm_events (player_id, kind, actor, summary, created_at) VALUES ($1,$2,$3,$4,$5)',
+        [pidStr, 'stage', actor, `Этап воронки: ${stageLabel}`, now],
+      );
     });
-    const stageLabel = pipelineStages.find(s => s.id === action.stage)?.label || action.stage;
-    await addDoyleEvent(pg, pidStr, 'stage', actor, `Этап воронки: ${stageLabel}`, now);
     return { message: `Этап обновлён: ${stageLabel}` };
   }
 

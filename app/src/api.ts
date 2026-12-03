@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MemberRole } from '../shared/access';
+import { pipelineStageMap, type PipelineStage } from '../shared/crm';
 import type { Command, CommandResult, Session, Snapshot, Tournament } from '../shared/model';
 import type { DoyleRows } from '../shared/doyleQueries';
 import { paymentReportName } from '../shared/payments';
@@ -128,6 +129,8 @@ export function useOffice(doyleTvTournament?: string) {
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ key: string; id: string } | undefined>(undefined);
   const inFlight = useRef(false);
+  const mutationEpoch = useRef(0);
+  const pendingStages = useRef(new Map<string, { stage: PipelineStage; seq: number }>());
   const doyleRoute = useRef<DoyleRoute | undefined>(undefined);
   const doyleGatewayAccess = useRef<DoyleGatewayAccess>({});
   const prodModeRef = useRef(prodMode);
@@ -190,7 +193,21 @@ export function useOffice(doyleTvTournament?: string) {
   }, [loadProdMe]);
   useEffect(load, [load]);
 
+  const overlayPendingStages = useCallback((next: Snapshot): Snapshot => {
+    const active = pendingStages.current;
+    if (!active.size) return next;
+    let changed = false;
+    const roster = next.roster.map(p => {
+      const target = active.get(p.id);
+      if (!target || p.stage === target.stage) return p;
+      changed = true;
+      return { ...p, stage: target.stage };
+    });
+    return changed ? { ...next, roster } : next;
+  }, []);
+
   const refresh = useCallback(async (signal?: AbortSignal) => {
+    const startedEpoch = mutationEpoch.current;
     if (isDoyleLive && activeSession) {
       const headers = workspaceHeaders(undefined, activeSession.club.id);
       const { rows, gateway } = await loadDoyleRows(headers, doyleGatewayAccess.current, doyleRoute.current, signal);
@@ -201,7 +218,9 @@ export function useOffice(doyleTvTournament?: string) {
         if (!route || route.gateway !== gateway || now - route.measuredAt >= DOYLE_ROUTE_RECHECK_MS) {
           doyleRoute.current = { gateway, measuredAt: now };
         }
-        setSnapshot({ data: next, token: activeToken });
+        // Не перезатираем оптимистичное состояние устаревшим снимком, стартовавшим до мутации
+        if (startedEpoch !== mutationEpoch.current) return;
+        setSnapshot({ data: overlayPendingStages(next), token: activeToken });
         setId(next.tournament.id);
         setError('');
       }
@@ -211,11 +230,13 @@ export function useOffice(doyleTvTournament?: string) {
     const headers: Record<string, string> = prodModeRef.current ? {} : { Authorization: 'Bearer ' + token };
     const next = await request<Snapshot>(path, { headers, signal });
     if (!signal?.aborted) {
-      setSnapshot(previous => previous?.token === activeToken && previous.data.tournament.id === next.tournament.id &&
-        previous.data.serverTime > next.serverTime ? previous : { data: next, token: activeToken });
+      if (startedEpoch !== mutationEpoch.current) return;
+      const merged = overlayPendingStages(next);
+      setSnapshot(previous => previous?.token === activeToken && previous.data.tournament.id === merged.tournament.id &&
+        previous.data.serverTime > merged.serverTime ? previous : { data: merged, token: activeToken });
       setError('');
     }
-  }, [path, token, activeToken, id, isDoyleLive, activeSession]);
+  }, [path, token, activeToken, id, isDoyleLive, activeSession, overlayPendingStages]);
 
   useEffect(() => {
     if (!activeRole) return;
@@ -341,7 +362,10 @@ export function useOffice(doyleTvTournament?: string) {
       }
       return;
     }
-    if (next.club.id !== activeSession?.club.id) setId(next.club.id + '-main');
+    if (next.club.id !== activeSession?.club.id) {
+      pendingStages.current.clear();
+      setId(next.club.id + '-main');
+    }
     setToken(next.token);
     setNotice('');
     setError('');
@@ -428,6 +452,7 @@ export function useOffice(doyleTvTournament?: string) {
   }
   async function prodLogout() {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+    pendingStages.current.clear();
     doyleGatewayAccess.current = {};
     doyleRoute.current = undefined;
     history.replaceState(null, '', '/');
@@ -472,6 +497,15 @@ function applyOptimistic(data: Snapshot, action: Command): Snapshot | null {
     const entries = data.entries.map(e => ({ ...e, tableNo: null, seatNo: null, confirmed: false }));
     return { ...data, entries, stats: { ...data.stats, seated: 0 } };
   }
+  if (action.type === 'setPlayerStage') {
+    let changed = false;
+    const roster = data.roster.map(p => {
+      if (p.id !== action.playerId || p.stage === action.stage) return p;
+      changed = true;
+      return { ...p, stage: action.stage };
+    });
+    return changed ? { ...data, roster } : null;
+  }
   return null;
 }
 
@@ -480,10 +514,67 @@ function applyOptimistic(data: Snapshot, action: Command): Snapshot | null {
       setNotice('Данные Doyle открыты в режиме просмотра');
       return;
     }
+
+    // Перенос этапа воронки выполняем мгновенно и без блокировки интерфейса, чтобы можно было
+    // переносить несколько карточек подряд, пока запросы подтверждаются на сервере в фоне.
+    if (action.type === 'setPlayerStage') {
+      const currentData = snapshot?.token === activeToken ? snapshot.data : undefined;
+      const existingPlayer = currentData?.roster.find(p => p.id === action.playerId);
+      const previousStage = existingPlayer?.stage;
+      const stageLabel = pipelineStageMap[action.stage]?.label ?? action.stage;
+      const playerLabel = existingPlayer ? (existingPlayer.nickname || existingPlayer.name) : '';
+      const seq = ++mutationEpoch.current;
+      pendingStages.current.set(action.playerId, { stage: action.stage, seq });
+      setSnapshot(prev => {
+        if (!prev || prev.token !== activeToken) return prev;
+        const nextData = applyOptimistic(prev.data, action);
+        return nextData ? { data: nextData, token: prev.token } : prev;
+      });
+      setNotice(playerLabel ? `${playerLabel} · этап «${stageLabel}»` : `Этап обновлён: ${stageLabel}`);
+      const endpoint = isDoyleLive
+        ? (!id ? '/api/doyle/commands' : '/api/doyle/tournaments/' + id + '/commands')
+        : path + '/commands';
+      try {
+        const headers: Record<string, string> = prodModeRef.current
+          ? { 'Content-Type': 'application/json' }
+          : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+        const response = await request<CommandResult>(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ action, id: crypto.randomUUID() }),
+        });
+        if (pendingStages.current.get(action.playerId)?.seq === seq) {
+          pendingStages.current.delete(action.playerId);
+        }
+        after?.(response);
+        if (pendingStages.current.size === 0) {
+          void refresh().catch(() => {});
+        }
+      } catch (reason) {
+        if (pendingStages.current.get(action.playerId)?.seq === seq) {
+          pendingStages.current.delete(action.playerId);
+          if (previousStage) {
+            setSnapshot(prev => {
+              if (!prev || prev.token !== activeToken) return prev;
+              const rolledBack = applyOptimistic(prev.data, {
+                type: 'setPlayerStage',
+                playerId: action.playerId,
+                stage: previousStage,
+              });
+              return rolledBack ? { data: rolledBack, token: prev.token } : prev;
+            });
+          }
+          setNotice(reason instanceof Error ? reason.message : 'Не удалось перенести карточку');
+        }
+      }
+      return;
+    }
+
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setNotice('');
+    mutationEpoch.current += 1;
     const previousSnapshot = snapshot;
     const optimistic = previousSnapshot && previousSnapshot.token === activeToken
       ? applyOptimistic(previousSnapshot.data, action)

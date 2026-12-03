@@ -137,8 +137,10 @@ export function CrmPipelineTab({
                 event.dataTransfer.dropEffect = 'move';
                 if (hoverStage !== stage.id) setHoverStage(stage.id);
               }}
-              onDragLeave={() => {
-                if (hoverStage === stage.id) setHoverStage(null);
+              onDragLeave={event => {
+                if (hoverStage === stage.id && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setHoverStage(null);
+                }
               }}
               onDrop={event => handleDrop(event, stage.id)}
             >
