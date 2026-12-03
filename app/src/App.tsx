@@ -63,6 +63,7 @@ const BigGameHallScreen = lazy(() => import('./biggame/BigGameHallScreen'));
 const BigGameCommsScreen = lazy(() => import('./biggame/BigGameCommsScreen'));
 const BigGameMarketingScreen = lazy(() => import('./biggame/BigGameMarketingScreen'));
 const BigGameFinanceScreen = lazy(() => import('./biggame/BigGameFinanceScreen'));
+const BigGameRatingScreen = lazy(() => import('./biggame/BigGameRatingScreen'));
 const BigGameAppSettingsScreen = lazy(() => import('./biggame/BigGameAppSettingsScreen'));
 
 type View =
@@ -766,7 +767,7 @@ export function App() {
     },
     rating: {
       group: 'management',
-      label: 'Рейтинг',
+      label: isBigGame ? 'Рейтинг и награды' : 'Рейтинг',
       mobileLabel: 'Рейтинг',
       Icon: Trophy,
     },
@@ -1181,7 +1182,18 @@ export function App() {
         )}
 
         {screen === 'rating' && (
-          data ? (
+          isBigGame ? (
+            <Suspense fallback={<Heading title="Рейтинг и награды" subtitle="Загружаем сезоны…" />}>
+              <BigGameRatingScreen
+                key={session.club.id}
+                club={session.club}
+                data={data}
+                busy={busy}
+                run={run}
+                state={bgState}
+              />
+            </Suspense>
+          ) : data ? (
             <RatingStudio key={data.club.id} data={data} busy={busy} run={run} />
           ) : (
             <>

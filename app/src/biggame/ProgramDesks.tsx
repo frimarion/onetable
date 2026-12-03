@@ -88,8 +88,8 @@ function useDesk<T>(path: string) {
   const feedback = (
     <>
       {error && (
-        <div className="alert" role="alert">
-          {error}{' '}
+        <div className="alert bg-detail-heading" role="alert">
+          <span>{error}</span>
           <button
             type="button"
             className="button compact"
@@ -98,11 +98,11 @@ function useDesk<T>(path: string) {
               reload(n => n + 1);
             }}
           >
-            Повторить
+            Обновить список
           </button>
         </div>
       )}
-      {notice && <p className="alert" role="status">{notice}</p>}
+      {notice && <p className="inline-ok" role="status">{notice}</p>}
       {!data && !error && <p className="empty" role="status">Загружаем данные…</p>}
     </>
   );
@@ -128,79 +128,76 @@ export function ReferralDesk() {
         <h2>Реферальная программа</h2>
         <span className="count">{rows.length}</span>
       </div>
-      <div className="crm-panel-body">
+      <div className="crm-panel-body crm-stack">
         {feedback}
-        <div className="crm-filter-bar">
-          <label className="search" style={{ flex: '1 1 240px' }}>
-            <input
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Найти по никнейму или ID гостя"
-            />
+        <div className="admin-form bg-partner-form">
+          <label>
+            Найти игрока
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Никнейм или ID гостя" />
           </label>
-          <label className="crm-checkbox">
+          <label className="bg-checkbox">
             <input type="checkbox" checked={onlyHeld} onChange={e => setOnlyHeld(e.target.checked)} />
-            <span>Только на проверке</span>
+            Только на проверке
           </label>
         </div>
 
         {data && !rows.length && <p className="empty">Приглашений по выбранному фильтру не найдено</p>}
 
         {rows.map(r => (
-          <details key={r.id} className="bg-chat-profile bg-referral-row">
+          <details key={r.id} className="bg-chat-profile bg-card-row">
             <summary>
-              <span>
-                {r.inviter} → {r.guest}
-              </span>
-              <small className="muted">
-                {r.review_state === 'held'
-                  ? 'На проверке'
-                  : r.review_state === 'rejected'
-                    ? 'Отклонено'
-                    : stages[r.status] || r.status}
-                {' · '}
-                {r.bonus_granted ? 'Бонус 1 500 ₽ начислен' : 'Бонус ожидает визита'}
-              </small>
+              {r.inviter} → {r.guest} ·{' '}
+              {r.review_state === 'held'
+                ? 'На проверке'
+                : r.review_state === 'rejected'
+                  ? 'Отклонено'
+                  : stages[r.status] || r.status}
             </summary>
-            {r.review_note && <p className="muted">Последнее решение: {r.review_note}</p>}
-            <form
-              key={r.review_version}
-              className="admin-form"
-              onSubmit={e => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const action = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value;
-                if (action) {
-                  void save(
-                    { id: r.id, version: r.review_version, action, note: new FormData(form).get('note') },
-                    'Решение по рефералу сохранено',
-                  );
-                }
-              }}
-            >
-              <label>
-                Комментарий к решению
-                <input name="note" required maxLength={500} placeholder="Укажите основание проверки или подтверждения" />
-              </label>
-              <div className="actions">
-                {r.review_state === 'held' ? (
-                  <>
-                    <button disabled={busy} value="release" className="button primary">
-                      Подтвердить приглашение
-                    </button>
-                    {!r.bonus_granted && (
-                      <button disabled={busy} value="reject" className="button">
-                        Отклонить бонус
+            <div className="crm-stack" style={{ marginTop: 12 }}>
+              <p className="muted">
+                Этап: <strong>{stages[r.status] || r.status}</strong> ·{' '}
+                {r.bonus_granted ? 'Начислено 1 500 ₽ на бар' : 'Бонус не начислен'}
+              </p>
+              {r.review_note && <p className="muted">Последнее решение: {r.review_note}</p>}
+              <form
+                key={r.review_version}
+                className="admin-form"
+                onSubmit={e => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const action = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value;
+                  if (action) {
+                    void save(
+                      { id: r.id, version: r.review_version, action, note: new FormData(form).get('note') },
+                      'Решение сохранено',
+                    );
+                  }
+                }}
+              >
+                <label>
+                  Причина решения
+                  <input name="note" required maxLength={500} placeholder="Комментарий проверки для журнала" />
+                </label>
+                <div className="actions">
+                  {r.review_state === 'held' ? (
+                    <>
+                      <button disabled={busy} value="release" className="button primary compact">
+                        Подтвердить приглашение
                       </button>
-                    )}
-                  </>
-                ) : (
-                  <button disabled={busy} value="hold" className="button">
-                    Взять на проверку
-                  </button>
-                )}
-              </div>
-            </form>
+                      {!r.bonus_granted && (
+                        <button disabled={busy} value="reject" className="button compact">
+                          Отклонить бонус
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button disabled={busy} value="hold" className="button compact">
+                      Взять на проверку
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
           </details>
         ))}
       </div>
@@ -313,24 +310,22 @@ function Editor({
       })}
 
       {preview && (
-        <article className="panel crm-panel bg-cms-preview">
-          <div className="crm-panel-body">
-            <h3>{String(values.title || values.q || values.address || '')}</h3>
-            {typeof values.photo === 'string' && /^https:\/\//.test(values.photo) && (
-              <img alt="" src={values.photo} style={{ maxWidth: '100%', borderRadius: 8 }} />
-            )}
-            {Object.entries(values)
-              .filter(([k, v]) => v !== '' && !['title', 'q', 'photo', 'address'].includes(k))
-              .map(([k, v]) => (
-                <p key={k}>
-                  {entry.kind === 'club' ? fields[k] + ' · ' : ''}
-                  {k === 'category' && entry.kind === 'menu'
-                    ? categories.find(c => c.id === v)?.label
-                    : v}
-                  {k === 'price' && entry.kind === 'menu' ? ' ₽' : ''}
-                </p>
-              ))}
-          </div>
+        <article className="bg-card-row crm-stack">
+          <h3>{String(values.title || values.q || values.address || '')}</h3>
+          {typeof values.photo === 'string' && /^https:\/\//.test(values.photo) && (
+            <img alt="" src={values.photo} style={{ maxWidth: '100%', borderRadius: 8 }} />
+          )}
+          {Object.entries(values)
+            .filter(([k, v]) => v !== '' && !['title', 'q', 'photo', 'address'].includes(k))
+            .map(([k, v]) => (
+              <p key={k} className="muted">
+                {entry.kind === 'club' ? fields[k] + ' · ' : ''}
+                {k === 'category' && entry.kind === 'menu'
+                  ? categories.find(c => c.id === v)?.label
+                  : v}
+                {k === 'price' && entry.kind === 'menu' ? ' ₽' : ''}
+              </p>
+            ))}
         </article>
       )}
 

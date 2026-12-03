@@ -200,7 +200,7 @@ export function RatingSchemeEditor({ scheme, onChange, disabled = false, showPre
   </div>;
 }
 
-export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolean; run: Run }) {
+export function RatingStudio({ data, busy, run, embedded = false }: { data: Snapshot; busy: boolean; run: Run; embedded?: boolean }) {
   const readOnly = data.role !== 'admin';
   const [selected, setSelected] = useState<string>(() => data.ratingPresets[0] ? 'club:' + data.ratingPresets[0].name : 'base:' + baseRatingPresets[0].name);
   const [name, setName] = useState(() => data.ratingPresets[0]?.name ?? baseRatingPresets[0].name);
@@ -233,10 +233,12 @@ export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolea
   }
 
   return <>
-    <Heading
-      title="Макеты рейтинга"
-      subtitle={data.club.name + (readOnly ? ' · Калькулятор и правила начисления очков' : ' · Настройка правил начисления очков для турниров клуба')}
-    />
+    {!embedded && (
+      <Heading
+        title="Макеты рейтинга"
+        subtitle={data.club.name + (readOnly ? ' · Калькулятор и правила начисления очков' : ' · Настройка правил начисления очков для турниров клуба')}
+      />
+    )}
     <div className="rating-studio">
       <section className="panel admin-pane rating-presets-pane">
         <h2>Макеты клуба</h2>

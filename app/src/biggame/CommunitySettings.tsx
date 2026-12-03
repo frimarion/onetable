@@ -16,32 +16,62 @@ export function CommunitySettings() {
     });
     return () => controller.abort();
   }, []);
-  return <section className="panel crm-panel">
-    <div className="panel-head"><h3>Private Community</h3></div>
-    <div className="crm-panel-body">
-      {error && <p role="alert" className="alert">{error}</p>}
-      {!settings && !error && <p role="status">Загружаем настройки…</p>}
-      {settings && <form className="admin-form" onChange={() => setSaved(false)} onSubmit={async e => {
-        e.preventDefault();
-        if (busy) return;
-        setBusy(true); setError(''); setSaved(false);
-        try {
-          await request(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: settings.url.trim(), audience: settings.audience }) });
-          setSaved(true);
-        } catch (e) { setError(String(e)); } finally { setBusy(false); }
-      }}>
-        <label>Пригласительная ссылка Telegram<input type="url" placeholder="https://t.me/+…" value={settings.url}
-          disabled={busy} onChange={e => setSettings({ ...settings, url: e.target.value })} /></label>
-        <small className="muted">Очистите поле, чтобы закрыть приглашение в приложении.</small>
-        <label>Кому доступна ссылка<select value={settings.audience} disabled={busy}
-          onChange={e => setSettings({ ...settings, audience: e.target.value as Settings['audience'] })}>
-          <option value="registered">Всем зарегистрированным игрокам</option><option value="visited">После первого визита в клуб</option>
-        </select></label>
-        <small className="muted">Переходы из приложения за всё время · {settings.opens}</small>
-        <div><button className="button primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button></div>
-        {saved && <p role="status">Настройки сохранены</p>}
-      </form>}
-    </div>
-  </section>;
+  return (
+    <section className="panel crm-panel">
+      <div className="panel-head">
+        <h3>Private Community</h3>
+        {settings && <span className="count">Переходов: {settings.opens}</span>}
+      </div>
+      <div className="crm-panel-body crm-stack">
+        {error && <p role="alert" className="alert">{error}</p>}
+        {saved && <p role="status" className="inline-ok">Настройки сохранены</p>}
+        {!settings && !error && <p className="muted" role="status">Загружаем настройки…</p>}
+        {settings && (
+          <form
+            className="admin-form bg-partner-form"
+            onChange={() => setSaved(false)}
+            onSubmit={async e => {
+              e.preventDefault();
+              if (busy) return;
+              setBusy(true); setError(''); setSaved(false);
+              try {
+                await request(endpoint, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ url: settings.url.trim(), audience: settings.audience }),
+                });
+                setSaved(true);
+              } catch (e) { setError(String(e)); } finally { setBusy(false); }
+            }}
+          >
+            <label>
+              Пригласительная ссылка Telegram
+              <input
+                type="url"
+                placeholder="https://t.me/+…"
+                value={settings.url}
+                disabled={busy}
+                onChange={e => setSettings({ ...settings, url: e.target.value })}
+              />
+              <small className="muted">Очистите поле, чтобы закрыть приглашение в приложении.</small>
+            </label>
+            <label>
+              Кому доступна ссылка
+              <select
+                value={settings.audience}
+                disabled={busy}
+                onChange={e => setSettings({ ...settings, audience: e.target.value as Settings['audience'] })}
+              >
+                <option value="registered">Всем зарегистрированным игрокам</option>
+                <option value="visited">После первого визита в клуб</option>
+              </select>
+            </label>
+            <div className="actions">
+              <button className="button primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
+            </div>
+          </form>
+        )}
+      </div>
+    </section>
+  );
 }

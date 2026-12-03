@@ -100,6 +100,7 @@ const AUDIT_ACTION_RU: Record<string, string> = {
 
 export function formatAuditAction(action: string): string {
   if (AUDIT_ACTION_RU[action]) return AUDIT_ACTION_RU[action];
+  if (action.startsWith('awards.')) return 'Управление сезоном, рейтингом или наградами (' + action.slice(7) + ')';
   if (action.startsWith('cms.')) return 'Обновлён контент приложения (' + action.slice(4) + ')';
   if (action.startsWith('referral.')) return 'Модерация реферального бонуса (' + action.slice(9) + ')';
   if (action.startsWith('broadcast.')) return 'Отправлена рассылка в Telegram';

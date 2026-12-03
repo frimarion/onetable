@@ -47,6 +47,11 @@ const ALLOWED_CRM_EXACT_SUBPATHS = new Set([
   'feedback',
   'reports/guests',
   'reports/retention',
+  'awards/overview',
+  'awards/season',
+  'awards/rating-adjust',
+  'awards/medal',
+  'awards/achievement',
 ]);
 
 function isAllowedCrmSubpath(subPath: string): boolean {
