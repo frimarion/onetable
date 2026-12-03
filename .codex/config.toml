@@ -1,0 +1,5 @@
+# Checked-in project MCP. Codex loads it when this repository is trusted.
+[mcp_servers.playwright]
+command = "npx"
+args = ["--yes", "@playwright/mcp@0.0.86", "--browser", "chromium", "--headless", "--isolated"]
+startup_timeout_sec = 90
