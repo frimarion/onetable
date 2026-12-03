@@ -193,3 +193,29 @@ ALTER TABLE club_invites ADD COLUMN IF NOT EXISTS table_no integer CHECK (table_
 sudo systemctl restart onetable
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+---
+
+## 9. Автодеплой через GitHub Actions
+
+Workflow `.github/workflows/deploy-app.yml` автоматически запускается при каждом пуше в `main`, если изменились файлы в `app/`:
+1. Прогоняет `npm test` и `npm run build` на GitHub.
+2. При успехе подключается по SSH к VPS, обновляет `/opt/onetable`, пересобирает `app/` (`npm ci` при изменении `package-lock.json` + `npm run build`), перезапускает `systemctl restart onetable` и проверяет ответ `http://127.0.0.1:4181/`.
+
+### Разовая настройка (1 раз)
+1. На VPS создайте отдельный SSH-ключ для GitHub Actions (или используйте существующий):
+   ```bash
+   ssh-keygen -t ed25519 -C "github-actions-onetable" -f ~/.ssh/github_onetable -N ""
+   cat ~/.ssh/github_onetable.pub >> ~/.ssh/authorized_keys
+   cat ~/.ssh/github_onetable   # приватный ключ скопировать в VPS_SSH_KEY
+   ```
+2. В репозитории GitHub откройте **Settings → Secrets and variables → Actions → New repository secret** и добавьте:
+   - `VPS_HOST` — IP-адрес или домен VPS.
+   - `VPS_USER` — SSH-пользователь (например, `root` или пользователь с правами на `/opt/onetable` и `sudo systemctl restart onetable` без пароля).
+   - `VPS_SSH_KEY` — содержимое приватного ключа (`-----BEGIN OPENSSH PRIVATE KEY----- ...`).
+   - `VPS_PORT` *(опционально)* — SSH-порт, если отличается от `22`.
+   - `VPS_APP_DIR` *(опционально)* — путь к репозиторию на VPS, если отличается от `/opt/onetable`.
+3. Если используется не `root`, разрешите перезапуск сервиса без пароля в `sudo visudo`:
+   ```text
+   <VPS_USER> ALL=(ALL) NOPASSWD: /bin/systemctl restart onetable, /bin/systemctl is-active --quiet onetable
+   ```

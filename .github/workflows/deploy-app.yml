@@ -1,0 +1,104 @@
+name: Deploy OneTable App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - '.github/workflows/deploy-app.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-onetable-app
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Тесты и сборка
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v4
+
+      - name: Настроить Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Установить зависимости
+        run: npm ci
+
+      - name: Запустить тесты
+        run: npm test
+
+      - name: Собрать клиент и проверить TypeScript
+        run: npm run build
+
+  deploy:
+    name: Деплой на VPS (app.onetable.pro)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверить наличие секретов деплоя
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "Не заданы секреты VPS_HOST, VPS_USER или VPS_SSH_KEY в Settings -> Secrets and variables -> Actions"
+            exit 1
+          fi
+
+      - name: Настроить SSH-ключ
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          PORT="${VPS_PORT:-22}"
+          ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Обновить код, пересобрать и перезапустить onetable
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+        run: |
+          PORT="${VPS_PORT:-22}"
+          APP_DIR="${VPS_APP_DIR:-/opt/onetable}"
+          ssh -i ~/.ssh/deploy_key -p "$PORT" "$VPS_USER@$VPS_HOST" "APP_DIR='$APP_DIR' bash -se" <<'EOF'
+            set -euo pipefail
+            cd "$APP_DIR"
+            git fetch origin main
+            PREV_LOCK="$(sha256sum app/package-lock.json | awk '{print $1}')"
+            git reset --hard origin/main
+            NEXT_LOCK="$(sha256sum app/package-lock.json | awk '{print $1}')"
+            cd "$APP_DIR/app"
+            if [ "$PREV_LOCK" != "$NEXT_LOCK" ] || [ ! -d node_modules ]; then
+              npm ci
+            fi
+            npm run build
+            if [ "$(id -u)" -eq 0 ]; then
+              systemctl restart onetable
+              sleep 2
+              systemctl is-active --quiet onetable
+            else
+              sudo systemctl restart onetable
+              sleep 2
+              sudo systemctl is-active --quiet onetable
+            fi
+            curl -fsS http://127.0.0.1:4181/ >/dev/null
+            echo "OneTable успешно обновлён до $(git rev-parse --short HEAD)"
+          EOF
