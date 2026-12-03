@@ -41,11 +41,13 @@ export function CrmRetentionTab({
   data,
   onSelectGuest,
   onStartBroadcast,
+  hideSummaryGrid = false,
 }: {
   guests: GuestSummary[];
   data: Snapshot;
   onSelectGuest: (playerId: string) => void;
-  onStartBroadcast: (segment: BroadcastSegment) => void;
+  onStartBroadcast?: (segment: BroadcastSegment) => void;
+  hideSummaryGrid?: boolean;
 }) {
   const [activeList, setActiveList] = useState<SegmentKey>('inactive14');
 
@@ -60,7 +62,7 @@ export function CrmRetentionTab({
 
   return (
     <div className="crm-stack">
-      <section className="panel crm-metrics-grid" aria-label="Метрики удержания гостей">
+      {!hideSummaryGrid && <section className="panel crm-metrics-grid" aria-label="Метрики удержания гостей">
         <div className="crm-metric-cell">
           <span>Пришли 1 раз</span>
           <strong>{retention.oneVisitCount}</strong>
@@ -96,7 +98,7 @@ export function CrmRetentionTab({
           <strong>{retention.avgVisitsPerGuest}</strong>
           <small className="muted">посещений на одного гостя</small>
         </div>
-      </section>
+      </section>}
 
       <section className="panel crm-panel" aria-label="Автоматические списки неактивных гостей">
         <div className="panel-head">
@@ -104,14 +106,16 @@ export function CrmRetentionTab({
             <h2>Списки для возврата и рассылок</h2>
             <p className="muted crm-panel-sub">Формируются автоматически по истории визитов</p>
           </div>
-          <button
-            type="button"
-            className="button primary"
-            disabled={!eligibleCount}
-            onClick={() => onStartBroadcast(currentMeta.broadcastSegment)}
-          >
-            <Send size={15} /> Рассылка по сегменту ({eligibleCount})
-          </button>
+          {onStartBroadcast && (
+            <button
+              type="button"
+              className="button primary"
+              disabled={!eligibleCount}
+              onClick={() => onStartBroadcast(currentMeta.broadcastSegment)}
+            >
+              <Send size={15} /> Рассылка по сегменту ({eligibleCount})
+            </button>
+          )}
         </div>
 
         <div className="crm-panel-body crm-retention-controls">

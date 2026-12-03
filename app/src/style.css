@@ -1211,3 +1211,84 @@ button.result-person:not(:disabled):hover > svg { color: var(--accent); }
 .payment-report-option small { color: var(--muted); margin-top: 2px; }
 .payment-report-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .payment-report-dialog .button { min-height: 44px; }
+
+/* ── Группированный сайдбар и сквозные бейджи по ролям (BIG GAME) ─────────── */
+.bg-shell { grid-template-columns: 238px minmax(0, 1fr); }
+.bg-shell > .topbar { grid-template-columns: 238px minmax(0, 1fr) auto; }
+.sidebar-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-groups { display: grid; gap: 16px; }
+.sidebar-group { display: grid; gap: 4px; }
+.sidebar-group-label {
+  padding: 2px 12px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sidebar-group-items { display: grid; gap: 2px; }
+.sidebar-groups button { padding: 9px 11px; gap: 10px; }
+
+.nav-badge {
+  margin-left: auto;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--count-bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.nav-badge.accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--selected-border);
+}
+.mobile-nav-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.nav-badge.mobile {
+  position: absolute;
+  top: -5px;
+  right: -11px;
+  margin: 0;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid var(--frame);
+}
+.mobile-section-group + .mobile-section-group { margin-top: 10px; }
+.mobile-group-title {
+  display: block;
+  padding: 6px 6px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mobile-section:has(.nav-badge) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.bg-role-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.bg-role-hint strong { color: var(--text); }
+.admin-pane > h2 { margin-bottom: 12px; }

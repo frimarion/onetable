@@ -201,6 +201,7 @@ export function RatingSchemeEditor({ scheme, onChange, disabled = false, showPre
 }
 
 export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolean; run: Run }) {
+  const readOnly = data.role !== 'admin';
   const [selected, setSelected] = useState<string>(() => data.ratingPresets[0] ? 'club:' + data.ratingPresets[0].name : 'base:' + baseRatingPresets[0].name);
   const [name, setName] = useState(() => data.ratingPresets[0]?.name ?? baseRatingPresets[0].name);
   const [scheme, setScheme] = useState<RatingScheme>(() => data.ratingPresets[0]?.scheme ?? baseRatingPresets[0].scheme ?? defaultRatingScheme);
@@ -216,13 +217,14 @@ export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolea
 
   function save(event: FormEvent) {
     event.preventDefault();
+    if (readOnly) return;
     const trimmed = name.trim();
     if (!trimmed) return;
     void run({ type: 'saveRatingPreset', name: trimmed, scheme }, () => setSelected('club:' + trimmed));
   }
 
   function remove() {
-    if (!isClubPreset) return;
+    if (readOnly || !isClubPreset) return;
     const presetName = selected.slice(5);
     void run({ type: 'deleteRatingPreset', name: presetName }, () => {
       const fallback = baseRatingPresets[0];
@@ -231,7 +233,10 @@ export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolea
   }
 
   return <>
-    <Heading title="Макеты рейтинга" subtitle={data.club.name + ' · Настройка правил начисления очков для турниров клуба'} />
+    <Heading
+      title="Макеты рейтинга"
+      subtitle={data.club.name + (readOnly ? ' · Калькулятор и правила начисления очков' : ' · Настройка правил начисления очков для турниров клуба')}
+    />
     <div className="rating-studio">
       <section className="panel admin-pane rating-presets-pane">
         <h2>Макеты клуба</h2>
@@ -242,7 +247,7 @@ export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolea
             <strong>{preset.name}</strong>
             <small>{preset.scheme.mode === 'none' ? 'Без рейтинга' : preset.scheme.mode === 'fixed' ? 'Фикс за места' : 'Пул от входов'}</small>
           </button>)}
-        </div> : <p className="muted">Своих макетов пока нет. Выберите шаблон ниже и сохраните под свой клуб.</p>}
+        </div> : <p className="muted">Своих макетов пока нет. Выберите шаблон ниже{readOnly ? ' для расчёта призовой зоны.' : ' и сохраните под свой клуб.'}</p>}
 
         <h2>Готовые шаблоны</h2>
         <div className="rating-preset-list">
@@ -256,20 +261,20 @@ export function RatingStudio({ data, busy, run }: { data: Snapshot; busy: boolea
       </section>
 
       <section className="panel admin-pane editor-section">
-        <h2>Конструктор макета</h2>
+        <h2>{readOnly ? 'Параметры и калькулятор макета' : 'Конструктор макета'}</h2>
         <form className="admin-form" onSubmit={save}>
           <label>Название макета клуба
-            <input value={name} required maxLength={40} disabled={busy} onChange={event => setName(event.target.value)} />
+            <input value={name} required maxLength={40} disabled={busy || readOnly} onChange={event => setName(event.target.value)} />
           </label>
-          <RatingSchemeEditor scheme={scheme} onChange={setScheme} disabled={busy} showPreview />
-          <div className="actions">
+          <RatingSchemeEditor scheme={scheme} onChange={setScheme} disabled={busy || readOnly} showPreview />
+          {!readOnly && <div className="actions">
             <button type="submit" className="button primary" disabled={busy || !name.trim()}>
               {existingClub ? 'Обновить макет клуба' : 'Сохранить как макет клуба'}
             </button>
             {isClubPreset && <button type="button" className="button" disabled={busy} onClick={remove}>
               <Trash2 size={15} /> Удалить макет
             </button>}
-          </div>
+          </div>}
         </form>
       </section>
     </div>

@@ -1,15 +1,19 @@
 @media (max-width: 1170px) {
   .shell { grid-template-columns: 178px minmax(0, 1fr); }
   .topbar { grid-template-columns: 178px minmax(0, 1fr) auto; }
+  .bg-shell { grid-template-columns: 218px minmax(0, 1fr); }
+  .bg-shell > .topbar { grid-template-columns: 218px minmax(0, 1fr) auto; }
   .dealer-shell { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1050px) {
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
-  .topbar { min-height: 56px; grid-template-columns: 155px minmax(0, 1fr) auto; }
-  .sidebar { flex-direction: row; align-items: center; padding: 5px 15px 9px; gap: 12px; }
-  .club-switch label, .sidebar-bottom { display: none; }
+  .shell, .bg-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .topbar, .bg-shell > .topbar { min-height: 56px; grid-template-columns: 155px minmax(0, 1fr) auto; }
+  .sidebar { flex-direction: row; align-items: center; padding: 5px 15px 9px; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+  .club-switch label, .sidebar-bottom, .sidebar-group-label { display: none; }
   .club-switch select { min-width: 116px; height: 44px; padding-inline: 4px; }
-  nav { display: flex; }
+  nav, .sidebar-groups, .sidebar-group, .sidebar-group-items { display: flex; align-items: center; gap: 4px; }
+  .sidebar-groups { gap: 10px; }
+  .sidebar-group + .sidebar-group { padding-left: 10px; border-left: 1px solid var(--line); }
   .sheet { margin: 0 8px 8px; }
   .dealer-shell { grid-template-rows: auto 1fr; }
 }
@@ -154,7 +158,8 @@
   .admin-shell { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
   .admin-shell .sheet, .dealer-shell .sheet { min-height: 0; }
   .admin-shell .sidebar > nav, .live-tabs, .live-back, .live-desktop-action,
-  .live-heading-simple .heading > .actions, .admin-shell .narrow-timer { display: none; }
+  .live-heading-simple .heading > .actions, .admin-shell .narrow-timer,
+  .admin-shell .sidebar:not(:has(.club-switch)) { display: none; }
   .admin-shell .sidebar { padding: 2px 16px 10px; }
   .admin-shell .club-switch { min-width: 0; }
   .admin-shell .club-switch select { min-width: 150px; padding-inline: 9px; }

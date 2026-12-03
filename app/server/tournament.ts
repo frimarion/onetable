@@ -70,6 +70,14 @@ export async function paymentReportData(db: PGlite, session: Session, ids: strin
   });
 }
 
+function maskRosterPhone(phone: string): string {
+  const clean = phone.trim();
+  if (!clean) return '';
+  const digits = clean.replace(/\D+/g, '');
+  if (digits.length < 6) return '***';
+  return `+${digits[0]} (***) ***-${digits.slice(-4, -2)}-${digits.slice(-2)}`;
+}
+
 export async function snapshot(db: PGlite, session: Session, id: string): Promise<Snapshot> {
   return db.transaction(async tx => {
     const row = await tournament(tx, session, id, true);
@@ -80,7 +88,9 @@ export async function snapshot(db: PGlite, session: Session, id: string): Promis
     const dealer = session.role === 'dealer';
     const floor = session.role === 'floor';
     const staff = session.memberRole !== undefined;
-    const finances = admin && session.memberRole !== 'admin';
+    const tournamentManager = admin && (session.memberRole === undefined || session.memberRole === 'owner' || session.memberRole === 'admin');
+    const finances = admin && (session.memberRole === undefined || session.memberRole === 'owner');
+    const maskPii = session.memberRole === 'marketer';
     const dealerDesk = dealer && staff && session.table !== null;
     const display = displayOf(row);
     const config = configOf(row);
@@ -94,7 +104,7 @@ export async function snapshot(db: PGlite, session: Session, id: string): Promis
       ...out.map((entry, index) => ({ ...entry, place: activeCount + index + 1 }))]
       .map(({ playerId, name, nickname, place, knockouts }) => ({ playerId, name: nickname || name, place, knockouts }));
     const schedule = admin || floor || dealerDesk ? (await tx.query<Tournament>(`SELECT ${tournamentColumns} FROM tournaments WHERE club_id=$1 AND ($2::boolean OR state<>'draft')
-      ORDER BY CASE state WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END,starts_at NULLS LAST,name,id`, [session.club.id, admin])).rows : [];
+      ORDER BY CASE state WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END,starts_at NULLS LAST,name,id`, [session.club.id, tournamentManager])).rows : [];
     const tables = !config.seating || (dealer && session.table === null) || (session.role === 'display' && !publicSeating) ? [] : (await tx.query<Table>(
       'SELECT table_no AS number,count(*)::int AS capacity FROM seats WHERE tournament_id=$1 AND ($2::int IS NULL OR table_no=$2) GROUP BY table_no ORDER BY table_no',
       [id, session.table])).rows;
@@ -103,17 +113,17 @@ export async function snapshot(db: PGlite, session: Session, id: string): Promis
       .filter(entry => entry.tableNo === null && (entry.status === 'registered' || (entry.status === 'active' && (entry.lastTable === null || entry.lastTable === session.table))))
       .map(({ playerId, name, nickname }) => ({ playerId, name, nickname })) : undefined;
     return {
-      tournament: { id, name: row.name, clubId: row.clubId, state: row.state, startsAt: row.startsAt, description: row.description, layout: admin ? row.layout : null },
+      tournament: { id, name: row.name, clubId: row.clubId, state: row.state, startsAt: row.startsAt, description: row.description, layout: tournamentManager ? row.layout : null },
       schedule, club: session.club, role: session.role, revision: row.revision, serverTime: now, clock: clock(row, now),
-      structure: admin || config.anteEnabled ? structureOf(row) : structureOf(row).map(level => ({ ...level, ante: 0 })),
-      display, manualStats: admin ? row.manualStats : { entered: 0, reentries: 0, out: 0 },
-      presets: admin ? (await tx.query<Preset>('SELECT name,structure,config FROM blind_presets WHERE club_id=$1 ORDER BY name', [row.clubId])).rows : [],
-      ratingPresets: admin ? (await tx.query<RatingPreset>('SELECT name,scheme FROM rating_presets WHERE club_id=$1 ORDER BY name', [row.clubId])).rows : [],
-      config: admin ? config : { ...defaultConfig, seating: config.seating, anteEnabled: config.anteEnabled, reentryFee: dealer && !staff ? config.reentryFee : 0,
+      structure: tournamentManager || config.anteEnabled ? structureOf(row) : structureOf(row).map(level => ({ ...level, ante: 0 })),
+      display, manualStats: tournamentManager ? row.manualStats : { entered: 0, reentries: 0, out: 0 },
+      presets: tournamentManager ? (await tx.query<Preset>('SELECT name,structure,config FROM blind_presets WHERE club_id=$1 ORDER BY name', [row.clubId])).rows : [],
+      ratingPresets: tournamentManager || floor ? (await tx.query<RatingPreset>('SELECT name,scheme FROM rating_presets WHERE club_id=$1 ORDER BY name', [row.clubId])).rows : [],
+      config: tournamentManager ? config : { ...defaultConfig, seating: config.seating, anteEnabled: config.anteEnabled, reentryFee: dealer && !staff ? config.reentryFee : 0,
         ...(dealerDesk ? { addon: config.addon, addon2Chips: config.addon2Chips, addon3Chips: config.addon3Chips, addonCost: 0, addon2Cost: 0, addon3Cost: 0 } : {}),
         manualBreakMinutes: config.manualBreakMinutes, startStack: config.startStack, addonChips: config.addonChips,
         knockout: config.knockout, ratingGuarantee: config.ratingGuarantee, rating: config.rating, ratingPreset: config.ratingPreset, lateRegistration: config.lateRegistration, comment: config.comment, bonusHand: config.bonusHand },
-      results: admin || (session.role === 'display' && display.mode === 'results') ? results
+      results: tournamentManager || (session.role === 'display' && display.mode === 'results') ? results
         : session.role === 'display' && display.finalTable
           ? results.filter(item => item.place === null || item.place === 1).slice(0, 9).map((item, index) => ({ ...item, playerId: String(index + 1) }))
           : [],
@@ -124,18 +134,25 @@ export async function snapshot(db: PGlite, session: Session, id: string): Promis
         seated: config.seating ? attended.filter(p => p.tableNo !== null).length : 0, reentries: all.length ? attended.reduce((total, p) => total + p.reentries, 0) : row.manualStats.reentries,
       },
       tables,
-      waitlist: admin ? await waitlist(tx, row) : { people: [], canAdmit: false },
+      waitlist: tournamentManager ? await waitlist(tx, row) : { people: [], canAdmit: false },
       dealerQueue,
-      entries: all.filter(p => admin || floor || (dealer && session.table !== null && config.seating && (p.tableNo === session.table || (p.status === 'out' && p.lastTable === session.table))) || (publicSeating && p.tableNo !== null))
+      entries: all.filter(p => tournamentManager || floor || (dealer && session.table !== null && config.seating && (p.tableNo === session.table || (p.status === 'out' && p.lastTable === session.table))) || (publicSeating && p.tableNo !== null))
         .map(({ lastTable: _lastTable, ...entry }) => publicSeating ? { ...entry, name: entry.nickname || entry.name, nickname: '',
           playerId: String(entry.tableNo) + '/' + entry.seatNo, reentries: 0, rate: 0, knockouts: 0, addon: false, addonTier: 0, addonChips: 0 } : { ...entry, rate: finances || !staff ? entry.rate : 100, ...(!config.seating ? { tableNo: null, seatNo: null, confirmed: false } : {}) }),
       roster: admin ? (await tx.query<Omit<Player, 'registeredAt'> & { registeredAt: string }>(
         'SELECT id,name,nickname,source,note,tags,phone,telegram,instagram,registered_at AS "registeredAt",telegram_consent AS "telegramConsent",stage,owner FROM players WHERE club_id=$1 ORDER BY name,id',
-        [session.club.id])).rows.map(player => ({ ...player, registeredAt: Number(player.registeredAt), stage: isPipelineStage(player.stage) ? player.stage : 'lead' })) : [],
+        [session.club.id])).rows.map(player => ({
+          ...player,
+          phone: maskPii ? maskRosterPhone(player.phone) : player.phone,
+          telegram: maskPii ? (player.telegram ? '@***' : '') : player.telegram,
+          instagram: maskPii ? '' : player.instagram,
+          registeredAt: Number(player.registeredAt),
+          stage: isPipelineStage(player.stage) ? player.stage : 'lead',
+        })) : [],
       visits: admin ? timed<Visit>((await tx.query<Timed<Visit>>(
         'SELECT e.player_id AS "playerId",t.id AS "tournamentId",t.name AS "tournamentName",e.visited_at AS time FROM entries e JOIN tournaments t ON t.id=e.tournament_id WHERE e.club_id=$1 AND e.visited_at IS NOT NULL ORDER BY e.visited_at DESC', [session.club.id])).rows) : [],
       payments: finances ? await clubPayments(tx, session.club.id) : [],
-      journal: admin ? timed<JournalItem>((await tx.query<Timed<JournalItem>>(
+      journal: tournamentManager ? timed<JournalItem>((await tx.query<Timed<JournalItem>>(
         'SELECT id::int,label,actor,time FROM journal WHERE tournament_id=$1 ORDER BY id DESC LIMIT 40', [id])).rows) : [],
       crm: finances ? crm : { ...crm, broadcasts: crm.broadcasts.map(item => ({ ...item, revenue: 0 })) },
     };
@@ -198,13 +215,18 @@ const entryActions = ['register', 'checkIn', 'checkOut', 'confirmSeat', 'bust', 
 const floorActions = ['start', 'toggleClock', 'nextLevel', 'clockControl', 'reenter', 'adjustReentry'];
 const dealerActions = ['dealerSeat', 'swapSeats', 'reenter', 'adjustReentry', 'addon'];
 const financialActions = ['payment', 'voidPayment', 'setTariff', ...cashTypes];
+const crmRoleActions = [...crmTypes, 'addPlayer', 'updatePlayer'];
 
 const knownActions = ['dealerSeat', ...cashTypes, ...operationTypes, ...crmTypes, ...entryActions, 'addPlayer', 'updatePlayer', 'payment', 'createTournament', 'copyTournamentWeek', 'updateTournament', 'publishTournament', 'setWaitlistArrival', 'admitWaitlist', 'removeWaitlist', 'start', 'finish', 'autoSeat', 'toggleClock', 'nextLevel'];
 
 export async function command(db: PGlite, session: Session, id: string | null, requestId: string, action: Command): Promise<CommandResult> {
   if (!action || !knownActions.includes(action.type) ||
       (id === null && action.type !== 'createTournament' && action.type !== 'copyTournamentWeek')) throw new DomainError('Неизвестное действие', 400);
-  const allowed = session.role === 'admin' ? session.memberRole !== 'admin' || !financialActions.includes(action.type)
+  const isCrmOnlyRole = session.memberRole === 'marketer' || session.memberRole === 'concierge';
+  const allowed = session.role === 'admin'
+    ? (isCrmOnlyRole
+      ? crmRoleActions.includes(action.type) && !(action.type === 'addPlayer' && action.enroll)
+      : (session.memberRole === undefined || session.memberRole === 'owner' || !financialActions.includes(action.type)))
     : session.role === 'floor' ? floorActions.includes(action.type)
       : session.role === 'dealer' && (session.memberRole
         ? session.table !== null && dealerActions.includes(action.type)
@@ -417,7 +439,8 @@ export async function command(db: PGlite, session: Session, id: string | null, r
 
     if (!message) throw new DomainError('Статус игрока уже изменился. Обновите список');
     const actor = session.role === 'floor' ? 'Флор' : session.role === 'dealer' ? 'Дилер · стол ' + session.table
-      : session.memberRole === 'owner' ? 'Владелец' : session.memberRole === 'admin' ? 'Менеджер' : 'Администратор';
+      : session.memberRole === 'owner' ? 'Владелец' : session.memberRole === 'admin' ? 'Управляющий'
+      : session.memberRole === 'marketer' ? 'Маркетолог' : session.memberRole === 'concierge' ? 'Консьерж' : 'Администратор';
     await tx.query('UPDATE tournaments SET revision=revision+1 WHERE id=$1', tournamentParams);
     await tx.query('INSERT INTO journal (tournament_id,label,actor,time) VALUES ($1,$2,$3,$4)', [id, message, actor, time]);
     await tx.query('INSERT INTO processed_commands (token,id,fingerprint,result) VALUES ($1,$2,$3,$4)', [session.token, requestId, fingerprint, message]);

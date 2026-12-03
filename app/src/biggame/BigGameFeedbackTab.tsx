@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { MessageSquare, RefreshCw } from 'lucide-react';
 import { request } from '../api';
 import { Person } from '../widgets';
 
@@ -32,9 +32,10 @@ function scoreText(val: number | null): string {
   return val !== null ? `${val.toLocaleString('ru-RU')} из 5` : '—';
 }
 
-export function BigGameFeedbackTab() {
+export function BigGameFeedbackTab({ onOpenChat }: { onOpenChat?: (playerId: string) => void } = {}) {
   const [summary, setSummary] = useState<FeedbackSummary | null>(null);
   const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [onlyLow, setOnlyLow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -61,6 +62,9 @@ export function BigGameFeedbackTab() {
     void loadFeedback(controller.signal);
     return () => controller.abort();
   }, [loadFeedback]);
+
+  const lowCount = items.filter(fb => fb.overall <= 3).length;
+  const visibleItems = onlyLow ? items.filter(fb => fb.overall <= 3) : items;
 
   return (
     <div className="crm-stack">
@@ -104,16 +108,36 @@ export function BigGameFeedbackTab() {
       <section className="panel crm-panel" aria-label="Список отзывов гостей">
         <div className="panel-head">
           <h2>Отзывы после посещений</h2>
-          <button type="button" className="button compact" disabled={loading} onClick={() => void loadFeedback()}>
-            <RefreshCw size={14} /> Обновить
-          </button>
+          <div className="actions">
+            <div className="crm-segmented" role="group" aria-label="Фильтр оценок">
+              <button
+                type="button"
+                className={!onlyLow ? 'crm-seg-btn active' : 'crm-seg-btn'}
+                aria-pressed={!onlyLow}
+                onClick={() => setOnlyLow(false)}
+              >
+                Все ({items.length})
+              </button>
+              <button
+                type="button"
+                className={onlyLow ? 'crm-seg-btn active' : 'crm-seg-btn'}
+                aria-pressed={onlyLow}
+                onClick={() => setOnlyLow(true)}
+              >
+                Требуют внимания ≤ 3 ({lowCount})
+              </button>
+            </div>
+            <button type="button" className="button compact" disabled={loading} onClick={() => void loadFeedback()}>
+              <RefreshCw size={14} /> Обновить
+            </button>
+          </div>
         </div>
 
         <div className="crm-panel-body crm-stack">
           {loading && !items.length ? (
             <p className="empty">Загружаем оценки гостей…</p>
-          ) : items.length ? (
-            items.map(fb => (
+          ) : visibleItems.length ? (
+            visibleItems.map(fb => (
               <div key={fb.visitId} className="crm-bar-row">
                 <div className="crm-bar-head">
                   <Person
@@ -121,16 +145,31 @@ export function BigGameFeedbackTab() {
                     nickname={fb.nickname}
                     detail={`${fb.eventTitle} · ${fb.visitDateMsk} МСК · Карта ${fb.membershipId.toUpperCase()}`}
                   />
-                  <span className="bg-review-score" aria-label={`Оценка: ${fb.overall} из 5`}>{fb.overall}<small> из 5</small></span>
+                  <span
+                    className={'bg-review-score' + (fb.overall <= 3 ? ' owing' : '')}
+                    aria-label={`Оценка: ${fb.overall} из 5`}
+                  >
+                    {fb.overall}
+                    <small> из 5</small>
+                  </span>
                 </div>
                 <small className="muted">
                   Атмосфера: {fb.atmosphere}/5 · Персонал: {fb.staff}/5 · Организация: {fb.org}/5 · Комфорт: {fb.comfort}/5
                 </small>
                 {fb.comment && <p>{fb.comment}</p>}
+                {onOpenChat && (
+                  <div className="actions">
+                    <button type="button" className="button compact" onClick={() => onOpenChat(fb.playerId)}>
+                      <MessageSquare size={14} /> Открыть диалог с гостем
+                    </button>
+                  </div>
+                )}
               </div>
             ))
           ) : (
-            <p className="empty">Гости ещё не оставляли оценок после посещений</p>
+            <p className="empty">
+              {onlyLow ? 'Отзывов с оценкой 3 и ниже нет' : 'Гости ещё не оставляли оценок после посещений'}
+            </p>
           )}
         </div>
       </section>

@@ -950,17 +950,29 @@ test('роли клуба ограничивают турнирные дейст
   const demo = sessions.find(session => session.token === 'doyle-admin')!;
   const owner = { ...demo, token: 'owner', memberRole: 'owner' } as const;
   const manager = { ...demo, token: 'manager', memberRole: 'admin' } as const;
+  const marketer = { ...demo, token: 'marketer', memberRole: 'marketer' } as const;
+  const concierge = { ...demo, token: 'concierge', memberRole: 'concierge' } as const;
   const floor = { ...demo, token: 'floor', role: 'floor', memberRole: 'floor' } as const;
   const dealer = { ...demo, token: 'dealer', role: 'dealer', memberRole: 'dealer', table: 1 } as const;
-  const send = (session: typeof owner | typeof manager | typeof floor | typeof dealer, action: Parameters<typeof command>[4]) =>
+  const send = (session: typeof owner | typeof manager | typeof marketer | typeof concierge | typeof floor | typeof dealer, action: Parameters<typeof command>[4]) =>
     command(db, session, id, randomUUID(), action);
 
   const current = await snapshot(db, owner, id);
   assert.ok(current.payments.length);
   assert.deepEqual((await snapshot(db, manager, id)).payments, []);
+  const mktSnap = await snapshot(db, marketer, id);
+  assert.deepEqual(mktSnap.payments, []);
+  assert.deepEqual(mktSnap.entries, []);
+  assert.ok(mktSnap.roster.every(player => !player.phone || player.phone.includes('***')));
+  const concSnap = await snapshot(db, concierge, id);
+  assert.deepEqual(concSnap.payments, []);
+  assert.ok(concSnap.roster.some(player => player.phone && !player.phone.includes('***')));
   assert.deepEqual((await snapshot(db, floor, id)).roster, []);
   assert.deepEqual((await snapshot(db, dealer, id)).tables.map(table => table.number), [1]);
   await assert.rejects(send(manager, { type: 'payment', playerId: 'p1', amount: 500 }), { status: 403 });
+  await assert.rejects(send(marketer, { type: 'assign', playerId: 'p1', tableNo: 1, seatNo: 7 }), { status: 403 });
+  await assert.rejects(send(concierge, { type: 'finish' }), { status: 403 });
+  await send(concierge, { type: 'addPlayerNote', playerId: 'p1', body: 'Гость попросил стол у бара' });
   await assert.rejects(send(floor, { type: 'finish' }), { status: 403 });
   await assert.rejects(send(dealer, { type: 'toggleClock' }), { status: 403 });
   await assert.rejects(send(dealer, { type: 'swapSeats', playerId: 'p1', withPlayerId: 'p6' }), { status: 403 });

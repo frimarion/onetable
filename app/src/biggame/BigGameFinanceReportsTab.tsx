@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Calendar, Download, Plus, RotateCcw } from 'lucide-react';
-import { CLUB_HEADER, BIGGAME_CLUB_ID } from '../../shared/workspace';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Calendar, Download, Plus, RotateCcw, Search } from 'lucide-react';
 import { request } from '../api';
+import { matchesQuery } from '../../shared/search';
 import { format, money } from '../widgets';
+import { downloadBigGameWorkbook } from './useBigGameOverview';
 
-type RetentionReport = {
+export type RetentionReport = {
   startDateMsk: string;
   endDateMsk: string;
   totalVisitsInPeriod: number;
@@ -75,28 +76,136 @@ function monthStartMskIso(): string {
   return `${t.slice(0, 8)}01`;
 }
 
-export function BigGameFinanceReportsTab({
-  canFinance,
-  canGuestsExport,
-  onChanged,
-}: {
-  canFinance: boolean;
-  canGuestsExport: boolean;
-  onChanged?: () => void;
-}) {
+export function BigGameRetentionPanel() {
   const [fromMsk, setFromMsk] = useState(monthStartMskIso);
   const [toMsk, setToMsk] = useState(todayMskIso);
   const [retention, setRetention] = useState<RetentionReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState('');
+
+  const loadRetention = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError('');
+      try {
+        const qs = `?from=${encodeURIComponent(fromMsk)}&to=${encodeURIComponent(toMsk)}`;
+        const res = await request<{ report: RetentionReport }>(`/api/biggame/analytics/retention${qs}`, { signal });
+        if (!signal?.aborted) setRetention(res.report);
+      } catch (reason) {
+        if (!signal?.aborted) {
+          setError(reason instanceof Error ? reason.message : 'Не удалось загрузить когорты удержания');
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [fromMsk, toMsk],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadRetention(controller.signal);
+    return () => controller.abort();
+  }, [loadRetention]);
+
+  async function handleExport() {
+    setDownloading(true);
+    setError('');
+    try {
+      await downloadBigGameWorkbook(
+        `/api/biggame/reports/retention.xlsx?from=${encodeURIComponent(fromMsk)}&to=${encodeURIComponent(toMsk)}`,
+        `BIGGAME_Удержание_${fromMsk}_${toMsk}.xlsx`,
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Ошибка выгрузки Excel');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="crm-stack">
+      {error && <p className="alert" role="alert">{error}</p>}
+
+      <div className="crm-filter-bar">
+        <div className="crm-date-range">
+          <Calendar size={15} className="muted" />
+          <input
+            type="date"
+            aria-label="Начало периода МСК"
+            value={fromMsk}
+            onChange={event => setFromMsk(event.target.value)}
+          />
+          <span className="muted">—</span>
+          <input
+            type="date"
+            aria-label="Конец периода МСК"
+            value={toMsk}
+            onChange={event => setToMsk(event.target.value)}
+          />
+        </div>
+
+        <button type="button" className="button" disabled={downloading || loading} onClick={() => void handleExport()}>
+          <Download size={15} /> {downloading ? 'Готовим…' : 'Удержание 7/14/30 (.xlsx)'}
+        </button>
+      </div>
+
+      {loading && !retention && <p className="empty">Рассчитываем когорты возвращаемости…</p>}
+
+      {retention && (
+        <section className="panel crm-metrics-grid" aria-label="Метрики удержания 7, 14 и 30 дней">
+          <div className="crm-metric-cell">
+            <span>Уникальных гостей</span>
+            <strong>{format.format(retention.uniqueGuestsInPeriod)}</strong>
+            <small className="muted">визитов: {retention.totalVisitsInPeriod} · ср. {retention.avgVisitsPerGuest}</small>
+          </div>
+          <div className="crm-metric-cell">
+            <span>1 визит / 2+ визита</span>
+            <strong>
+              {retention.oneVisitCount} <span className="crm-kpi-sep">/</span> {retention.twoPlusVisitsCount}
+            </strong>
+            <small className="muted">новых гостей в периоде: {retention.firstTimeGuestsInPeriod}</small>
+          </div>
+          <div className="crm-metric-cell">
+            <span>Возврат за 7 дней</span>
+            <strong>{retention.returnedIn7Days}</strong>
+            <small className="muted">{retention.returnedIn7DaysPct}% от новичков периода</small>
+          </div>
+          <div className="crm-metric-cell">
+            <span>Возврат за 14 дней</span>
+            <strong className="accent">{retention.returnedIn14Days}</strong>
+            <small className="muted">{retention.returnedIn14DaysPct}% от новичков периода</small>
+          </div>
+          <div className="crm-metric-cell">
+            <span>Возврат за 30 дней</span>
+            <strong>{retention.returnedIn30Days}</strong>
+            <small className="muted">{retention.returnedIn30DaysPct}% от новичков периода</small>
+          </div>
+          <div className="crm-metric-cell">
+            <span>Неактивные 30+ дней</span>
+            <strong className="owing">{retention.inactiveCount}</strong>
+            <small className="muted">спящий сегмент на {retention.endDateMsk}</small>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function BigGameCashDesk({ onChanged }: { onChanged?: () => void }) {
+  const [fromMsk, setFromMsk] = useState(monthStartMskIso);
+  const [toMsk, setToMsk] = useState(todayMskIso);
   const [finance, setFinance] = useState<FinanceSummary | null>(null);
   const [purchases, setPurchases] = useState<PurchaseRow[]>([]);
   const [guests, setGuests] = useState<GuestOption[]>([]);
   const [loading, setLoading] = useState(true);
-  const [downloading, setDownloading] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  // Форма кассы / депозита
+  // Форма кассы / депозита с быстрым поиском гостя
   const [formMode, setFormMode] = useState<'purchase' | 'topup_deposit'>('purchase');
+  const [guestSearch, setGuestSearch] = useState('');
   const [playerId, setPlayerId] = useState('');
   const [category, setCategory] = useState<string>('Бар');
   const [method, setMethod] = useState<string>('card');
@@ -110,17 +219,11 @@ export function BigGameFinanceReportsTab({
       setError('');
       try {
         const qs = `?from=${encodeURIComponent(fromMsk)}&to=${encodeURIComponent(toMsk)}`;
-        const retPromise = request<{ report: RetentionReport }>(`/api/biggame/analytics/retention${qs}`, { signal });
-        const finPromise = canFinance
-          ? request<{ finance: FinanceSummary; items: PurchaseRow[]; guests: GuestOption[] }>(
-              `/api/biggame/purchases${qs}`,
-              { signal },
-            )
-          : Promise.resolve(null);
-
-        const [retRes, finRes] = await Promise.all([retPromise, finPromise]);
-        setRetention(retRes.report);
-        if (finRes) {
+        const finRes = await request<{ finance: FinanceSummary; items: PurchaseRow[]; guests: GuestOption[] }>(
+          `/api/biggame/purchases${qs}`,
+          { signal },
+        );
+        if (!signal?.aborted) {
           setFinance(finRes.finance);
           setPurchases(finRes.items || []);
           setGuests(finRes.guests || []);
@@ -128,13 +231,13 @@ export function BigGameFinanceReportsTab({
         }
       } catch (reason) {
         if (!signal?.aborted) {
-          setError(reason instanceof Error ? reason.message : 'Не удалось загрузить отчёты');
+          setError(reason instanceof Error ? reason.message : 'Не удалось загрузить данные кассы');
         }
       } finally {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [fromMsk, toMsk, canFinance],
+    [fromMsk, toMsk],
   );
 
   useEffect(() => {
@@ -143,42 +246,22 @@ export function BigGameFinanceReportsTab({
     return () => controller.abort();
   }, [loadData]);
 
-  async function downloadWorkbook(path: string, fallbackName: string) {
-    setDownloading(path);
-    setError('');
-    try {
-      const resp = await fetch(path, {
-        credentials: 'same-origin',
-        headers: { [CLUB_HEADER]: BIGGAME_CLUB_ID },
-      });
-      if (!resp.ok) {
-        const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || `Не удалось сформировать Excel (${resp.status})`);
-      }
-      const blob = await resp.blob();
-      const disp = resp.headers.get('content-disposition') || '';
-      const utfMatch = /filename\*=UTF-8''([^;]+)/i.exec(disp);
-      const fileName = utfMatch ? decodeURIComponent(utfMatch[1]) : fallbackName;
+  const filteredGuests = useMemo(() => {
+    const q = guestSearch.trim();
+    if (!q) return guests.slice(0, 40);
+    return guests.filter(g => matchesQuery(q, [g.nickname, g.name, g.id])).slice(0, 40);
+  }, [guests, guestSearch]);
 
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Ошибка выгрузки Excel');
-    } finally {
-      setDownloading(null);
-    }
-  }
+  const selectedGuest = useMemo(
+    () => guests.find(g => g.id === playerId) ?? filteredGuests[0] ?? null,
+    [guests, playerId, filteredGuests],
+  );
 
   async function handleSubmitOperation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const targetPlayerId = selectedGuest?.id || playerId;
     const numAmount = Number(amount);
-    if (!playerId || !Number.isFinite(numAmount) || numAmount <= 0) return;
+    if (!targetPlayerId || !Number.isFinite(numAmount) || numAmount <= 0) return;
 
     setSubmitting(true);
     setError('');
@@ -188,7 +271,7 @@ export function BigGameFinanceReportsTab({
         const res = await request<{ barDeposit: number }>('/api/biggame/purchases', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'topup_deposit', playerId, amount: numAmount }),
+          body: JSON.stringify({ action: 'topup_deposit', playerId: targetPlayerId, amount: numAmount }),
         });
         setNotice(`Депозит бара пополнен. Текущий остаток гостя: ${money(res.barDeposit)}`);
       } else {
@@ -197,7 +280,7 @@ export function BigGameFinanceReportsTab({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'purchase',
-            playerId,
+            playerId: targetPlayerId,
             category,
             method,
             title: title.trim() || category,
@@ -266,72 +349,12 @@ export function BigGameFinanceReportsTab({
             onChange={event => setToMsk(event.target.value)}
           />
         </div>
-
-        <div className="actions">
-          {canGuestsExport && (
-            <button
-              type="button"
-              className="button"
-              disabled={downloading !== null}
-              onClick={() => void downloadWorkbook('/api/biggame/reports/guests.xlsx', 'BIGGAME_Гости.xlsx')}
-            >
-              <Download size={15} /> {downloading === '/api/biggame/reports/guests.xlsx' ? 'Готовим…' : 'База гостей (.xlsx)'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="button primary"
-            disabled={downloading !== null}
-            onClick={() =>
-              void downloadWorkbook(
-                `/api/biggame/reports/retention.xlsx?from=${encodeURIComponent(fromMsk)}&to=${encodeURIComponent(toMsk)}`,
-                `BIGGAME_Удержание_${fromMsk}_${toMsk}.xlsx`,
-              )
-            }
-          >
-            <Download size={15} /> Удержание 7/14/30 (.xlsx)
-          </button>
-        </div>
+        <span className="muted">Учёт операций бара, кухни, кальяна, Lounge и депозитов</span>
       </div>
 
-      {retention && (
-        <section className="panel crm-metrics-grid" aria-label="Метрики удержания 7, 14 и 30 дней">
-          <div className="crm-metric-cell">
-            <span>Уникальных гостей</span>
-            <strong>{format.format(retention.uniqueGuestsInPeriod)}</strong>
-            <small className="muted">визитов: {retention.totalVisitsInPeriod} · ср. {retention.avgVisitsPerGuest}</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>1 визит / 2+ визита</span>
-            <strong>
-              {retention.oneVisitCount} <span className="crm-kpi-sep">/</span> {retention.twoPlusVisitsCount}
-            </strong>
-            <small className="muted">новых гостей в периоде: {retention.firstTimeGuestsInPeriod}</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Возврат за 7 дней</span>
-            <strong>{retention.returnedIn7Days}</strong>
-            <small className="muted">{retention.returnedIn7DaysPct}% от новичков периода</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Возврат за 14 дней</span>
-            <strong className="accent">{retention.returnedIn14Days}</strong>
-            <small className="muted">{retention.returnedIn14DaysPct}% от новичков периода</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Возврат за 30 дней</span>
-            <strong>{retention.returnedIn30Days}</strong>
-            <small className="muted">{retention.returnedIn30DaysPct}% от новичков периода</small>
-          </div>
-          <div className="crm-metric-cell">
-            <span>Неактивные 30+ дней</span>
-            <strong className="owing">{retention.inactiveCount}</strong>
-            <small className="muted">спящий сегмент на {retention.endDateMsk}</small>
-          </div>
-        </section>
-      )}
+      {loading && !finance && <p className="empty">Загружаем операции кассы…</p>}
 
-      {canFinance && finance && (
+      {finance && (
         <>
           <section className="panel crm-metrics-grid" aria-label="Клубная выручка и средний чек по категориям">
             <div className="crm-metric-cell">
@@ -361,7 +384,7 @@ export function BigGameFinanceReportsTab({
             <div className="crm-metric-cell">
               <span>Услуги участия</span>
               <strong>{money(finance.byCategory?.['Услуги участия'] || 0)}</strong>
-              <small className="muted">турнирные взносы в БД BIG GAME</small>
+              <small className="muted">взносы в истории резидентов</small>
             </div>
             <div className="crm-metric-cell">
               <span>Списано с депозитов</span>
@@ -373,7 +396,7 @@ export function BigGameFinanceReportsTab({
           <div className="crm-two-col">
             <section className="panel crm-panel" aria-label="Проведение чека или депозита гостя">
               <div className="panel-head">
-                <h2>Новая операция (Бар / Кухня / Депозит)</h2>
+                <h2>Новая операция</h2>
                 <div className="crm-segmented">
                   <button
                     type="button"
@@ -393,16 +416,41 @@ export function BigGameFinanceReportsTab({
               </div>
 
               <form className="crm-panel-body admin-form" onSubmit={event => void handleSubmitOperation(event)}>
-                <label>
-                  Гость резидент
-                  <select value={playerId} onChange={event => setPlayerId(event.target.value)} required>
-                    {guests.map(g => (
-                      <option key={g.id} value={g.id}>
-                        @{g.nickname} ({g.name}){g.barDeposit > 0 ? ` · депозит ${money(g.barDeposit)}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="bg-guest-picker">
+                  <label>
+                    Поиск гостя (никнейм, имя или ID)
+                    <span className="search">
+                      <Search size={15} />
+                      <input
+                        type="search"
+                        value={guestSearch}
+                        onChange={event => {
+                          const val = event.target.value;
+                          setGuestSearch(val);
+                          const first = guests.find(g => matchesQuery(val, [g.nickname, g.name, g.id]));
+                          if (first) setPlayerId(first.id);
+                        }}
+                        placeholder="Начните вводить @ник или имя…"
+                      />
+                    </span>
+                  </label>
+
+                  <label>
+                    Выбранный резидент
+                    <select
+                      value={selectedGuest?.id || ''}
+                      onChange={event => setPlayerId(event.target.value)}
+                      required
+                    >
+                      {filteredGuests.length === 0 && <option value="">Гость не найден</option>}
+                      {filteredGuests.map(g => (
+                        <option key={g.id} value={g.id}>
+                          @{g.nickname} ({g.name}){g.barDeposit > 0 ? ` · депозит ${money(g.barDeposit)}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
 
                 {formMode === 'purchase' && (
                   <>
@@ -450,7 +498,11 @@ export function BigGameFinanceReportsTab({
                   />
                 </label>
 
-                <button type="submit" className="button primary wide" disabled={submitting || loading}>
+                <button
+                  type="submit"
+                  className="button primary wide"
+                  disabled={submitting || loading || !selectedGuest}
+                >
                   <Plus size={16} />{' '}
                   {submitting
                     ? 'Проводим…'
@@ -470,7 +522,8 @@ export function BigGameFinanceReportsTab({
               <div className="crm-panel-body crm-stack">
                 {purchases.length ? (
                   purchases.slice(0, 15).map(item => {
-                    const canRefund = item.kind === 'purchase' && item.status === 'confirmed' && item.amount > item.refundedAmount;
+                    const canRefund =
+                      item.kind === 'purchase' && item.status === 'confirmed' && item.amount > item.refundedAmount;
                     return (
                       <div key={item.id} className="crm-bar-row">
                         <div className="crm-bar-head">

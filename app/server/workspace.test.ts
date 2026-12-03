@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { resolveSession, sha256, switchSessionClub } from './auth.ts';
 import { issueDoyleReadTicket, redeemDoyleReadTicket } from './doyleGateway.ts';
 import type { PgAdapter } from './pgAdapter.ts';
+import { allowedOfficeSections, canManageTournaments, defaultOfficeSection } from '../shared/access.ts';
 import { workspaceClubId, workspacePath } from '../shared/workspace.ts';
 
 test('Адрес кабинета однозначно задаёт клуб', () => {
@@ -67,4 +68,28 @@ test('Клуб из адреса сохраняет роли и изоляцию
   } finally {
     await db.close();
   }
+});
+
+test('Разделы и стартовые экраны BIG GAME адаптируются под роль сотрудника', () => {
+  assert.equal(defaultOfficeSection({ isBigGame: true, prodMode: true, memberRole: 'concierge' }), 'bg-hall');
+  assert.deepEqual(allowedOfficeSections({ isBigGame: true, prodMode: true, memberRole: 'concierge' }), [
+    'bg-hall', 'bg-chats', 'crm', 'bg-overview',
+  ]);
+  assert.equal(canManageTournaments(true, 'concierge'), false);
+
+  assert.equal(defaultOfficeSection({ isBigGame: true, prodMode: true, memberRole: 'marketer' }), 'bg-marketing');
+  assert.deepEqual(allowedOfficeSections({ isBigGame: true, prodMode: true, memberRole: 'marketer' }), [
+    'bg-overview', 'bg-marketing', 'crm', 'bg-chats', 'bg-app',
+  ]);
+  assert.equal(canManageTournaments(true, 'marketer'), false);
+
+  assert.equal(defaultOfficeSection({ isBigGame: true, prodMode: true, memberRole: 'floor' }), 'tournaments');
+  assert.deepEqual(allowedOfficeSections({ isBigGame: true, prodMode: true, memberRole: 'floor' }), [
+    'tournaments', 'bg-hall', 'rating', 'bg-overview',
+  ]);
+
+  assert.equal(defaultOfficeSection({ isBigGame: true, prodMode: true, memberRole: 'owner' }), 'bg-overview');
+  assert.ok(allowedOfficeSections({ isBigGame: true, prodMode: true, memberRole: 'owner' }).includes('finance'));
+  assert.ok(allowedOfficeSections({ isBigGame: true, prodMode: true, memberRole: 'admin' }).includes('finance'));
+  assert.equal(canManageTournaments(true, 'admin'), true);
 });

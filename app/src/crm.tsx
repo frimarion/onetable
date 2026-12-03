@@ -42,8 +42,34 @@ function account(data: Snapshot, id: string) {
   return { visits, payments, due };
 }
 
-export function Crm({ data, run, busy, open }: { data: Snapshot; run: Run; busy: boolean; open: (modal: Modal) => void }) {
-  return <CrmWorkspace data={data} run={run} busy={busy} open={open} />;
+export function Crm({
+  data,
+  club,
+  memberRole,
+  run,
+  busy,
+  open,
+  onOpenMarketingBroadcast,
+}: {
+  data?: Snapshot;
+  club?: Snapshot['club'];
+  memberRole?: import('../shared/access').MemberRole;
+  run: Run;
+  busy: boolean;
+  open: (modal: Modal) => void;
+  onOpenMarketingBroadcast?: (segment: string) => void;
+}) {
+  return (
+    <CrmWorkspace
+      data={data}
+      club={club ?? data?.club}
+      memberRole={memberRole}
+      run={run}
+      busy={busy}
+      open={open}
+      onOpenMarketingBroadcast={onOpenMarketingBroadcast}
+    />
+  );
 }
 
 export function Dialog({ modal, data, run, close, busy, notice, change, finances = true }: { modal: Modal; data: Snapshot; run: Run; close: () => void; busy: boolean; notice: string; change: (modal: Modal) => void; finances?: boolean }) {

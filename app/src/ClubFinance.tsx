@@ -356,10 +356,11 @@ function RevenueChart({ rows, mode, openTournament }: {
   );
 }
 
-export function ClubFinance({ data, openTournament, exportPayments }: {
+export function ClubFinance({ data, openTournament, exportPayments, embedded = false }: {
   data: Snapshot;
   openTournament: (tournamentId: string) => void;
   exportPayments: ExportPayments;
+  embedded?: boolean;
 }) {
   const [period, setPeriod] = useState<FinancePeriod>('all');
   const [chartMode, setChartMode] = useState<ChartMode>('per_tournament');
@@ -429,12 +430,14 @@ export function ClubFinance({ data, openTournament, exportPayments }: {
   const tableRows = useMemo(() => filteredRows.slice().reverse(), [filteredRows]);
 
   return (
-    <section className="finance-screen" aria-labelledby="club-finance-heading">
-      <Heading
-        title="Финансы клуба"
-        subtitle={`${data.club.name} · сводка по турнирам и способам оплаты`}
-        actions={<PaymentReportButton tournaments={data.schedule} exportPayments={exportPayments} />}
-      />
+    <section className="finance-screen" aria-labelledby={embedded ? undefined : 'club-finance-heading'}>
+      {!embedded && (
+        <Heading
+          title="Финансы клуба"
+          subtitle={`${data.club.name} · сводка по турнирам и способам оплаты`}
+          actions={<PaymentReportButton tournaments={data.schedule} exportPayments={exportPayments} />}
+        />
+      )}
 
       <div className="crm-filter-bar finance-filter-bar">
         <div className="crm-segmented" role="group" aria-label="Период финансовой сводки">
@@ -468,6 +471,8 @@ export function ClubFinance({ data, openTournament, exportPayments }: {
         <span className="crm-period-caption muted">
           {fullDate(bounds.start)} — {fullDate(bounds.end)}
         </span>
+
+        {embedded && <PaymentReportButton tournaments={data.schedule} exportPayments={exportPayments} />}
       </div>
 
       <section className="panel finance-kpis" aria-label="Ключевые финансовые показатели">
