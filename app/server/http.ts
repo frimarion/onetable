@@ -349,12 +349,21 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     const clubId = pubSchedule[1];
     return sendJson(res, 200, await publicSchedule(pg.forClub(clubId), clubId));
   }
-  const pubReg = /^\/api\/public\/clubs\/([a-zA-Z0-9_-]+)\/tournaments\/([a-zA-Z0-9_-]+)\/registration$/.exec(url.pathname);
+  const pubReg = /^\/api\/public\/clubs\/([a-zA-Z0-9_-]+)\/tournaments\/([a-zA-Z0-9_-]+)\/(registration|registration-sync)$/.exec(url.pathname);
   if (method === 'POST' && pubReg) {
-    checkRateLimit('reg:' + ip, 30, 60_000);
-    const [, clubId, tournamentId] = pubReg;
+    const [, clubId, tournamentId, endpoint] = pubReg;
+    const isSync = endpoint === 'registration-sync';
+    let requestId: string | undefined;
+    if (isSync) {
+      if (clubId !== BIGGAME_CLUB_ID) throw new DomainError('Клуб не найден', 404);
+      verifyBigGameInternalSyncSecret(req, ip);
+      const header = req.headers['x-request-id'];
+      if (typeof header !== 'string' || !header || header.length > 256) throw new DomainError('Укажите идентификатор синхронизации', 400);
+      requestId = header;
+    }
+    checkRateLimit((isSync ? 'reg-sync:' : 'reg:') + ip, isSync ? 120 : 30, 60_000);
     const input = await readJson(req);
-    const result = await onlineRegistration(pg.forClub(clubId), clubId, tournamentId, input);
+    const result = await onlineRegistration(pg.forClub(clubId), clubId, tournamentId, input, requestId);
     if (input.action !== 'status') notifyOfficeUpdate(clubId);
     return sendJson(res, 200, result);
   }

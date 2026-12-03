@@ -8,6 +8,7 @@ import type { Command } from './shared/model.ts';
 import { seed, sessions } from './server/seed.ts';
 import { clubCrmSnapshot, command, DomainError, paymentReportData, snapshot } from './server/tournament.ts';
 import { publicSchedule } from './server/definitions.ts';
+import { BIGGAME_CLUB_ID } from './shared/workspace.ts';
 import { onlineRegistration } from './server/registration.ts';
 import { paymentReportIds, sendPaymentWorkbook } from './server/paymentWorkbook.ts';
 import { notifyOfficeUpdate, subscribeToOfficeUpdates } from './server/officeUpdates.ts';
@@ -46,11 +47,18 @@ function localApi(): Plugin {
       if (req.method === 'GET' && url.pathname === '/api/demo') return send(200, sessions);
       const schedule = /^[/]api[/]public[/]clubs[/]([a-zA-Z0-9_-]+)[/]schedule$/.exec(url.pathname);
       if (req.method === 'GET' && schedule) return send(200, await publicSchedule(await (database ??= connect()), schedule[1]));
-      const registration = /^[/]api[/]public[/]clubs[/]([a-zA-Z0-9_-]+)[/]tournaments[/]([a-zA-Z0-9_-]+)[/]registration$/.exec(url.pathname);
+      const registration = /^[/]api[/]public[/]clubs[/]([a-zA-Z0-9_-]+)[/]tournaments[/]([a-zA-Z0-9_-]+)[/](registration|registration-sync)$/.exec(url.pathname);
       if (req.method === 'POST' && registration) {
-        const [, clubId, id] = registration;
+        const [, clubId, id, endpoint] = registration;
+        let requestId: string | undefined;
+        if (endpoint === 'registration-sync') {
+          if (clubId !== BIGGAME_CLUB_ID) throw new DomainError('Клуб не найден', 404);
+          const header = req.headers['x-request-id'];
+          if (typeof header !== 'string' || !header || header.length > 256) throw new DomainError('Укажите идентификатор синхронизации', 400);
+          requestId = header;
+        }
         const input = await readJson(req);
-        const result = await onlineRegistration(await (database ??= connect()), clubId, id, input);
+        const result = await onlineRegistration(await (database ??= connect()), clubId, id, input, requestId);
         if (input.action !== 'status') notifyOfficeUpdate(clubId);
         return send(200, result);
       }

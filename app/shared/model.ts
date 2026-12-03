@@ -45,10 +45,10 @@ export type WeekCopy = { sourceId: string; name: string; startsAt: string };
 export type CommandResult = { message: string; tournamentId?: string };
 export type PublicSchedule = {
   club: Club;
-  tournaments: (Omit<Tournament, 'layout'> & { format: string; buyIn: number; startStack: number })[];
+  tournaments: (Omit<Tournament, 'layout'> & { format: string; buyIn: number; startStack: number; capacity: number | null })[];
 };
 export type RegistrationStatus = {
-  open: boolean; full: boolean; state: 'registered' | 'waiting' | 'admitted' | null; position: number | null;
+  open: boolean; full: boolean; state: 'registered' | 'waiting' | 'admitted' | null; position: number | null; promotedOnlineKey?: string;
 };
 export type Waitlist = {
   people: ({ playerId: string; arrived: boolean } & PlayerIdentity)[];

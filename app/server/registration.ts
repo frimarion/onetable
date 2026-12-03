@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PGlite, Transaction } from '@electric-sql/pglite';
 import type { Command, RegistrationStatus, Waitlist } from '../shared/model.ts';
-import { registrationOpen } from '../shared/operations.ts';
+import { registrationCapacity, registrationOpen } from '../shared/operations.ts';
 import { assign, charge, seatsOf } from './operations.ts';
 import { configOf, refreshClock, structureOf, type StateRow } from './runtime.ts';
 import { planSeating } from './seating.ts';
 import { DomainError, field } from './validation.ts';
+import { BIGGAME_CLUB_ID } from '../shared/workspace.ts';
 import { tournamentRow } from './definitions.ts';
 
 type QueueCommand = Extract<Command, { type: 'setWaitlistArrival' | 'admitWaitlist' | 'removeWaitlist' }>;
@@ -19,8 +20,8 @@ export async function registrationAvailability(tx: Transaction, row: StateRow) {
     `SELECT count(*) FILTER (WHERE queued_at IS NULL AND status<>'out')::int AS reserved,
       count(*) FILTER (WHERE status='active' AND seat_no IS NULL)::int AS unseated,
       (SELECT count(*)::int FROM seats WHERE tournament_id=$1) AS capacity FROM entries WHERE tournament_id=$1`, [row.id]);
-  const limit = Math.min(config.registrationLimit || Infinity, config.seating ? counts.capacity : Infinity);
-  return { full: counts.reserved >= limit, unseated: counts.unseated };
+  const limit = registrationCapacity(config, counts.capacity);
+  return { full: limit !== null && counts.reserved >= limit, unseated: counts.unseated };
 }
 
 export async function waitlist(tx: Transaction, row: StateRow): Promise<Waitlist> {
@@ -90,7 +91,7 @@ export async function queueOperation(tx: Transaction, row: StateRow, action: Que
   return player.name + ' · из листа ожидания за стол ' + seat.tableNo + ', место ' + seat.seatNo;
 }
 
-export async function onlineRegistration(db: PGlite, clubId: string, id: string, payload: unknown): Promise<RegistrationStatus> {
+export async function onlineRegistration(db: PGlite, clubId: string, id: string, payload: unknown, requestId = ''): Promise<RegistrationStatus> {
   const input = payload as { action?: unknown; key?: unknown; name?: unknown; nickname?: unknown } | null;
   const { action, key } = input ?? {};
   if (typeof key !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key) ||
@@ -102,6 +103,23 @@ export async function onlineRegistration(db: PGlite, clubId: string, id: string,
     if (action !== 'status') await tx.query('SELECT id FROM clubs WHERE id=$1 FOR UPDATE', [clubId]);
     const row = await tournamentRow(tx, clubId, id, true);
     if (row.state === 'draft') throw new DomainError('Турнир не найден', 404);
+    const receiptKey = requestId && action !== 'status' ? `online-registration:${clubId}:${id}:${hash}` : '';
+    if (receiptKey) {
+      const { rows: [receipt] } = await tx.query<{ fingerprint: string; result: string }>(
+        'SELECT fingerprint,result FROM processed_commands WHERE token=$1 AND id=$2', [receiptKey, requestId]);
+      if (receipt) {
+        if (receipt.fingerprint !== action) throw new DomainError('Запрос уже использован для другого действия', 409);
+        const result = JSON.parse(receipt.result) as RegistrationStatus;
+        if (result.promotedOnlineKey) {
+          const confirmed = await tx.query(
+            `SELECT 1 FROM entries e JOIN players p ON p.club_id=e.club_id AND p.id=e.player_id
+             WHERE e.tournament_id=$1 AND p.online_key=$2 AND e.queued_at IS NULL AND e.status='registered'`,
+            [id, result.promotedOnlineKey]);
+          if (!confirmed.rows.length) delete result.promotedOnlineKey;
+        }
+        return result;
+      }
+    }
     const now = Date.now();
     await refreshClock(tx, row, now);
     const open = openForRegistration(row);
@@ -115,6 +133,7 @@ export async function onlineRegistration(db: PGlite, clubId: string, id: string,
     let state: RegistrationStatus['state'] = found ? found.queued ? 'waiting' : found.status === 'registered' ? 'registered' : 'admitted' : null;
     let position = state === 'waiting' ? people.findIndex(person => person.playerId === player.id) + 1 : null;
     let label = '';
+    let promotedOnlineKey: string | undefined;
     if (action === 'register' && !found) {
       if (!open) throw new DomainError('Регистрация закрыта');
       const name = field(input?.name, 80, true);
@@ -139,12 +158,30 @@ export async function onlineRegistration(db: PGlite, clubId: string, id: string,
       state = null;
       position = null;
       label = player.name + ' · отмена онлайн-записи';
+      if (receiptKey && clubId === BIGGAME_CLUB_ID && !found.queued && row.state === 'scheduled' && people.length
+          && !(await registrationAvailability(tx, row)).full) {
+        const [next] = people;
+        await tx.query('UPDATE entries SET queued_at=NULL,queue_arrived=false WHERE tournament_id=$1 AND player_id=$2', [id, next.playerId]);
+        const { rows: [promoted] } = await tx.query<{ online_key: string | null }>(
+          'SELECT online_key FROM players WHERE club_id=$1 AND id=$2', [clubId, next.playerId]);
+        promotedOnlineKey = promoted?.online_key ?? undefined;
+        people.shift();
+        label += ' · подтверждена первая запись из очереди';
+      }
     }
     if (label) {
       await tx.query('UPDATE tournaments SET revision=revision+1 WHERE id=$1', [id]);
       await tx.query("INSERT INTO journal (tournament_id,label,actor,time) VALUES ($1,$2,'Онлайн-запись',$3)", [id, label, now]);
       ({ full } = await registrationAvailability(tx, row));
     }
-    return { open, full: full || people.some(person => action !== 'cancel' || person.playerId !== player?.id), state, position };
+    const result: RegistrationStatus = {
+      open, full: full || people.some(person => action !== 'cancel' || person.playerId !== player?.id), state, position,
+      ...(promotedOnlineKey ? { promotedOnlineKey } : {}),
+    };
+    if (receiptKey) {
+      await tx.query('INSERT INTO processed_commands (token,id,fingerprint,result,tournament_id) VALUES ($1,$2,$3,$4,$5)',
+        [receiptKey, requestId, action, JSON.stringify(result), id]);
+    }
+    return result;
   });
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PGlite, Transaction } from '@electric-sql/pglite';
 import type { Club, Command, PublicSchedule, Session, Tournament, TournamentDefinition } from '../shared/model.ts';
-import { defaultConfig, formats, type Preset } from '../shared/operations.ts';
+import { defaultConfig, formats, registrationCapacity, type Preset } from '../shared/operations.ts';
 import { inWeek, scheduleKey, weekStart } from '../shared/schedule.ts';
 import { assertStructureEditable, configOf, displayOf, structureOf, type StateRow } from './runtime.ts';
 import { DomainError, field, scheduledDate, validateConfig, validateStructure } from './validation.ts';
@@ -21,12 +21,15 @@ export async function publicSchedule(db: PGlite, clubId: string): Promise<Public
   return db.transaction(async tx => {
     const { rows: [club] } = await tx.query<Club>('SELECT id,name,venue,accent FROM clubs WHERE id=$1', [clubId]);
     if (!club) throw new DomainError('Клуб не найден', 404);
-    const { rows } = await tx.query<Tournament & { config: StateRow['config'] }>(
-      `SELECT ${tournamentColumns},config FROM tournaments WHERE club_id=$1 AND state<>'draft'
+    const { rows } = await tx.query<Tournament & { config: StateRow['config']; seats: number }>(
+      `SELECT ${tournamentColumns},config,
+        (SELECT count(*)::int FROM seats WHERE tournament_id=tournaments.id) AS seats
+       FROM tournaments WHERE club_id=$1 AND state<>'draft'
        ORDER BY CASE state WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END, starts_at NULLS LAST,name,id`, [clubId]);
-    return { club, tournaments: rows.map(({ config, layout: _layout, ...item }) => ({
+    return { club, tournaments: rows.map(({ config, seats, layout: _layout, ...item }) => ({
       ...item, format: config.format ?? defaultConfig.format, buyIn: config.buyIn ?? defaultConfig.buyIn,
       startStack: config.startStack ?? defaultConfig.startStack,
+      capacity: registrationCapacity({ ...defaultConfig, ...config }, seats),
     })) };
   });
 }

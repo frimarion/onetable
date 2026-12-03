@@ -76,3 +76,8 @@ export type CashCommand =
   | { type: 'clearPayments'; playerId: string; paymentIds: number[]; resetTerms?: boolean }
   | { type: 'compEntry' | 'compAddon'; playerId: string; enabled: boolean }
   | { type: 'changePaymentMethod'; paymentId: number; method: MoneyMethod };
+
+export function registrationCapacity(config: Config, seats: number): number | null {
+  const limit = config.registrationLimit || null;
+  return config.seating ? Math.min(limit ?? seats, seats) : limit;
+}
